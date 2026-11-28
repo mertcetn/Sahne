@@ -22,6 +22,17 @@ const HEAP_BYTES: usize = 16 * 1024 * 1024;
 const STACK_BYTES: usize = 256 * 1024;
 const JOB_LIMIT: usize = 64;
 
+fn optional_timer_number(callbacks: &Object<'_>, property: &str) -> rquickjs::Result<Option<f64>> {
+    let value: Value<'_> = callbacks.get(property)?;
+    if value.is_undefined() {
+        return Ok(None);
+    }
+    value
+        .as_number()
+        .map(Some)
+        .ok_or_else(|| Error::new_from_js(value.type_of().as_str(), "number"))
+}
+
 pub fn run(case: &str) -> Result<()> {
     if !wallpaper_sandbox::is_appcontainer()? {
         return Err("JS fixture refuses non-AppContainer execution".into());
@@ -245,7 +256,10 @@ impl RetainedCallbacks {
                 let callbacks: Object = ctx.eval(source)?;
                 let functions = CallbackFunctions::capture(&ctx, &callbacks)?;
                 let delay: (Option<f64>, Option<f64>) = if read_interval {
-                    (callbacks.get("intervalMs")?, callbacks.get("tickCount")?)
+                    (
+                        optional_timer_number(&callbacks, "intervalMs")?,
+                        optional_timer_number(&callbacks, "tickCount")?,
+                    )
                 } else {
                     (None, None)
                 };

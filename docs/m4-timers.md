@@ -107,7 +107,7 @@ The isolated variant prepares the package in a separate AppContainer and checks 
 
 The November 26, 2026 regression verified that pause finished its Promise job before resume, that the tick observed the resumed state, and that a rejected resume returned a fixed error with no accepted scene update. Both cases verified worker profile cleanup. Local report: `target/script-preview-validation/5f3d8ce2a1a64f53acdcd54ab67d2fe0/summary.json`.
 
-The preview check also accepts an optional numeric `intervalMs` field on the callback object. Supply an integer from 16 through 1000. With an interval, the optional integer `tickCount` limits the run to one through three dispatches and defaults to one. Without an interval, the host accepts one immediate tick after resume. A fractional or out-of-range timer value fails initialization.
+The preview check accepts an optional numeric `intervalMs` field on the callback object. Supply an integer from 16 through 1000. With an interval, the optional integer `tickCount` limits the run to one through three dispatches and defaults to one. Without an interval, the host accepts one immediate tick after resume. An omitted field or `undefined` uses the applicable default. A field supplied as `null`, a string, or another non-number fails initialization, as do fractional or out-of-range numbers.
 
 The host starts the first timer after the synthetic resume acknowledgement. It starts each later timer after acknowledging the previous scene revision. Each tick sees edits accepted by the host on the prior tick. A rejected tick stops further dispatches. This headless check uses one bounded timer and synthetic lifecycle events. General timer registration and real Windows lifecycle delivery remain open.
 
@@ -179,6 +179,8 @@ The isolated live package regression also exercises the 64-job Promise limit. At
 The scheduled isolated package path also verifies the Promise budget for pause and resume callbacks. With 64 jobs in each callback, the final job updates state that the following callback or tick requires. The host acknowledges both lifecycle events and accepts one scene revision. If either callback queues 65 jobs, the host receives no acknowledgement for that callback and dispatches no tick. Both AppContainer profiles are cleaned up in all three cases. Local report: `target/script-preview-validation/0f6e4d1d3a314189841abedf2d01b3d7/summary.json`.
 
 The isolated scheduler accepted both supported interval endpoints, 16 and 1000 milliseconds. It rejected 15, 1001, 32.5 and infinity during worker initialization. The rejected cases received no lifecycle acknowledgement or timer dispatch and still verified cleanup of both profiles. Local report: `target/script-preview-validation/b78d315ce8994690a5bb42f9f26790fa/summary.json`.
+
+The isolated lifecycle regression also verifies that explicit `undefined` preserves the default immediate callback. A null interval, a numeric string and a null tick count each fail worker initialization. Both AppContainer profiles are cleaned up on each outcome. Local report: `target/script-preview-validation/bd8b3a3240d94419bfbbbf6498d4bd6e/summary.json`.
 
 The isolated live package regression also stages a valid text edit on one node and an invalid text edit on another node during the same callback. The host rejects the batch, retains revision 2 and publishes no replacement snapshot. Both AppContainer profiles are cleaned up. Local report: `target/script-preview-validation/264af0c00b354b13b0c987adb3242c63/summary.json`.
 

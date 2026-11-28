@@ -780,7 +780,7 @@ The retained registered-clock worker checks the active callback phase inside its
 
 ## 108. M4 host-scheduled trusted package tick
 
-In the headless preview lifecycle check, a retained package callback object may supply one bounded delay during setup. The worker sends the registration over the control channel. The host validates the registration, completes the synthetic lifecycle exchange and arms its monotonic scheduler. A session-checked tick frame then authorizes one callback. The scene batch still passes through the existing validation and acknowledgement path. See [Promise jobs in retained callbacks](m4-timers.md#promise-jobs-in-retained-callbacks).
+In the headless preview lifecycle check, a retained package callback object may supply one bounded delay during setup. The worker reads the raw JavaScript values for the delay and tick count, treats `undefined` as absent, and requires a number for each supplied value before range checking. The worker sends the registration over the control channel. The host validates the registration, completes the synthetic lifecycle exchange and arms its monotonic scheduler. A session-checked tick frame then authorizes one callback. The scene batch still passes through the existing validation and acknowledgement path. See [Promise jobs in retained callbacks](m4-timers.md#promise-jobs-in-retained-callbacks).
 
 ## 109. M4 bounded repeated package ticks
 
