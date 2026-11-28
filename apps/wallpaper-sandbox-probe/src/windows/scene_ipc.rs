@@ -923,11 +923,24 @@ pub fn worker(
         } else {
             vec![text(&display_time)]
         };
+        let cancelled = mode.is_live_package()
+            && local_callbacks
+                .as_ref()
+                .is_some_and(script::RetainedCallbacks::interval_cancelled);
+        if cancelled {
+            send(
+                output,
+                update_message(session, sequence, Body::CancelInterval),
+            )?;
+        }
         let batch = update_message(session, sequence, Body::SceneBatch { edits });
         send(output, &batch)?;
         let ack = read_frame(input)?.ok_or(MissingFrame("scene acknowledgement"))?;
         if ack != update_message(session, sequence, Body::SceneAck { revision: sequence }) {
             return Err("Worker did not receive the expected scene acknowledgement".into());
+        }
+        if cancelled {
+            return Ok(());
         }
         if mode == Mode::LiveLifecycleStale && sequence == 1 {
             acknowledged_fixture_batch = Some(batch.clone());

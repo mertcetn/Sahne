@@ -42,9 +42,16 @@ fn valid_package_delay(milliseconds: f64) -> bool {
 
 type RegisteredInterval = (f64, Persistent<Function<'static>>);
 
+#[derive(Default)]
+struct LiveIntervalControl {
+    in_tick: Cell<bool>,
+    cancelled: Cell<bool>,
+}
+
 fn load_live_package<'js>(
     ctx: &Ctx<'js>,
     source: &str,
+    control: &Rc<LiveIntervalControl>,
 ) -> rquickjs::Result<(Object<'js>, Option<RegisteredInterval>)> {
     let registration = Rc::new(RefCell::new(None));
     let setup_open = Rc::new(Cell::new(true));
@@ -76,12 +83,34 @@ fn load_live_package<'js>(
         )?
     };
     let globals = ctx.globals();
+    let clear_control = Rc::clone(control);
+    let clear = Function::new(
+        ctx.clone(),
+        move |handle: Value<'js>| -> rquickjs::Result<()> {
+            if handle.as_number() != Some(1.0)
+                || !clear_control.in_tick.get()
+                || clear_control.cancelled.get()
+            {
+                return Err(Error::new_from_js_message(
+                    "interval",
+                    "cancellation",
+                    "Expected the active interval handle during its callback",
+                ));
+            }
+            clear_control.cancelled.set(true);
+            Ok(())
+        },
+    )?;
+    globals.set("clearInterval", clear)?;
     globals.set("setInterval", register)?;
     let callbacks = ctx.eval(source);
     setup_open.set(false);
     let interval = registration.borrow_mut().take();
     globals.remove("setInterval")?;
     let callbacks = callbacks?;
+    if interval.is_none() {
+        globals.remove("clearInterval")?;
+    }
     Ok((callbacks, interval))
 }
 
@@ -223,6 +252,7 @@ impl RegisteredClock {
                 callbacks: RetainedCallbacks {
                     adapter,
                     functions,
+                    interval: None,
                     context,
                     runtime,
                 },
@@ -253,6 +283,7 @@ pub struct RetainedCallbacks {
     // Drop persistent handles before the context and runtime they belong to.
     adapter: Persistent<Function<'static>>,
     functions: CallbackFunctions,
+    interval: Option<Rc<LiveIntervalControl>>,
     context: Context,
     runtime: Runtime,
 }
@@ -309,11 +340,12 @@ impl RetainedCallbacks {
         let (runtime, interrupted) = bounded_runtime()?;
         let context = Context::custom::<(intrinsic::Eval, intrinsic::Promise)>(&runtime)?;
         let rejected = track_rejections(&runtime);
-        let (adapter, functions, (delay, ticks)) = context
+        let control = live.then(|| Rc::new(LiveIntervalControl::default()));
+        let (adapter, functions, (delay, ticks), registered) = context
             .with(|ctx| -> rquickjs::Result<_> {
                 let adapter = load_scene_adapter(&ctx)?;
-                let (callbacks, registration) = if live {
-                    load_live_package(&ctx, source)?
+                let (callbacks, registration) = if let Some(control) = &control {
+                    load_live_package(&ctx, source, control)?
                 } else {
                     (ctx.eval(source)?, None)
                 };
@@ -325,6 +357,7 @@ impl RetainedCallbacks {
                 } else {
                     (None, None)
                 };
+                let registered = registration.is_some();
                 let registered_tick = if let Some((interval, tick)) = registration {
                     if delay.is_some() || !callbacks.get::<_, Value>("tick")?.is_undefined() {
                         return Err(Error::new_from_js_message(
@@ -339,7 +372,12 @@ impl RetainedCallbacks {
                     None
                 };
                 let functions = CallbackFunctions::capture(&ctx, &callbacks, registered_tick)?;
-                Ok((Persistent::save(&ctx, adapter), functions, (delay, ticks)))
+                Ok((
+                    Persistent::save(&ctx, adapter),
+                    functions,
+                    (delay, ticks),
+                    registered,
+                ))
             })
             .map_err(|_| "Expected an object with pause, resume and tick callbacks")?;
         check_callback_budget(&runtime, &interrupted)?;
@@ -368,6 +406,7 @@ impl RetainedCallbacks {
             Self {
                 adapter,
                 functions,
+                interval: control.filter(|_| registered),
                 context,
                 runtime,
             },
@@ -376,6 +415,23 @@ impl RetainedCallbacks {
     }
 
     pub fn edits(&self, bindings: &[Binding], display_time: &str) -> Result<Vec<Edit>> {
+        if let Some(interval) = &self.interval {
+            interval.in_tick.set(true);
+        }
+        let result = self.run_tick(bindings, display_time);
+        if let Some(interval) = &self.interval {
+            interval.in_tick.set(false);
+        }
+        result
+    }
+
+    pub fn interval_cancelled(&self) -> bool {
+        self.interval
+            .as_ref()
+            .is_some_and(|interval| interval.cancelled.get())
+    }
+
+    fn run_tick(&self, bindings: &[Binding], display_time: &str) -> Result<Vec<Edit>> {
         let interrupted = arm_deadline(&self.runtime);
         let rejected = track_rejections(&self.runtime);
         let staged = self.context.with(|ctx| {

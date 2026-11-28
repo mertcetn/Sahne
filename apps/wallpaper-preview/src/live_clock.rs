@@ -733,14 +733,13 @@ fn wait_package_tick(
     }
 }
 
-fn accept_package_response(
+fn read_package_response(
     output: &mut impl Read,
-    host: &mut HostScene,
     session: u64,
     sequence: u64,
     base: u64,
-) -> WorkerResult<(Message, bool)> {
-    let batch = match read_frame(output) {
+) -> WorkerResult<Message> {
+    let response = match read_frame(output) {
         Ok(batch) => batch.ok_or(PACKAGE_WORKER_EOF)?,
         Err(wallpaper_protocol::Error::Io(error))
             if error.kind() == std::io::ErrorKind::UnexpectedEof =>
@@ -749,9 +748,28 @@ fn accept_package_response(
         }
         Err(error) => return Err(error.into()),
     };
-    batch
+    response
         .check_context(session, sequence, base)
         .map_err(|_| PACKAGE_WORKER_CONTEXT)?;
+    Ok(response)
+}
+
+fn accept_package_response(
+    output: &mut impl Read,
+    host: &mut HostScene,
+    session: u64,
+    sequence: u64,
+    base: u64,
+    live: bool,
+) -> WorkerResult<(Message, bool, bool)> {
+    let mut batch = read_package_response(output, session, sequence, base)?;
+    let cancelled = live && batch.body == Body::CancelInterval;
+    if cancelled {
+        batch = read_package_response(output, session, sequence, base)?;
+        if !matches!(&batch.body, Body::SceneBatch { .. }) {
+            return Err(PACKAGE_WORKER_WRONG_MESSAGE.into());
+        }
+    }
     let worker_rejected = match &batch.body {
         Body::Reject {
             code: SCRIPT_FAILURE_CODE,
@@ -760,7 +778,7 @@ fn accept_package_response(
         Body::SceneBatch { .. } => false,
         _ => return Err(PACKAGE_WORKER_WRONG_MESSAGE.into()),
     };
-    Ok((accept_scene_batch(host, batch), worker_rejected))
+    Ok((accept_scene_batch(host, batch), worker_rejected, cancelled))
 }
 
 fn exchange_package(
@@ -832,8 +850,8 @@ fn exchange_package(
                 println!("Host dispatched scheduled package tick.");
             }
         }
-        let (ack, worker_rejected) =
-            accept_package_response(&mut output, &mut host, session, sequence, base)?;
+        let (ack, worker_rejected, cancelled) =
+            accept_package_response(&mut output, &mut host, session, sequence, base, live)?;
         if ack
             != frame(
                 session,
@@ -879,6 +897,13 @@ fn exchange_package(
             state
                 .acknowledged_revision
                 .store(sequence, Ordering::Release);
+        }
+        if cancelled {
+            drop(input);
+            if read_frame(&mut output)?.is_some() {
+                return Err("Package worker sent data after interval cancellation".into());
+            }
+            return Ok(());
         }
     }
     if live {
@@ -947,10 +972,14 @@ mod package_transport_tests {
         let mut first = Vec::new();
         write_frame(&mut first, &batch(session, 1, 0, "12:34")).unwrap();
         let result =
-            accept_package_response(&mut first.as_slice(), &mut host, session, 1, 0).unwrap();
+            accept_package_response(&mut first.as_slice(), &mut host, session, 1, 0, true).unwrap();
         assert_eq!(
             result,
-            (frame(session, 1, 0, Body::SceneAck { revision: 1 }), false)
+            (
+                frame(session, 1, 0, Body::SceneAck { revision: 1 }),
+                false,
+                false
+            )
         );
         let accepted = host.snapshot_after(None).unwrap();
         for invalid in [
@@ -959,11 +988,13 @@ mod package_transport_tests {
             batch(session, 3, 1, "12:35"),
             batch(session, 2, 0, "12:35"),
             frame(session, 2, 1, Body::ClockReady),
+            frame(session, 2, 1, Body::CancelInterval),
         ] {
             let mut wire = Vec::new();
             write_frame(&mut wire, &invalid).unwrap();
             assert!(
-                accept_package_response(&mut wire.as_slice(), &mut host, session, 2, 1).is_err()
+                accept_package_response(&mut wire.as_slice(), &mut host, session, 2, 1, true)
+                    .is_err()
             );
             assert_eq!(host.revision(), 1);
             assert!(host.snapshot_after(Some(accepted.key)).is_none());
@@ -972,7 +1003,8 @@ mod package_transport_tests {
         write_frame(&mut incomplete, &batch(session, 2, 1, "12:35")).unwrap();
         incomplete.pop();
         assert!(
-            accept_package_response(&mut incomplete.as_slice(), &mut host, session, 2, 1).is_err()
+            accept_package_response(&mut incomplete.as_slice(), &mut host, session, 2, 1, true)
+                .is_err()
         );
         assert_eq!(host.revision(), 1);
         assert!(host.snapshot_after(Some(accepted.key)).is_none());
@@ -1019,14 +1051,22 @@ pub fn check_package(package: script_package::Prepared) -> Result<()> {
 }
 
 pub fn check_live_package(package: script_package::Prepared) -> Result<()> {
-    check_live_package_until(package, 2)
+    check_live_package_until(package, 2, false)
 }
 
 pub fn check_live_package_ack_pressure(package: script_package::Prepared) -> Result<()> {
-    check_live_package_until(package, 128)
+    check_live_package_until(package, 128, false)
 }
 
-fn check_live_package_until(package: script_package::Prepared, minimum_acks: u64) -> Result<()> {
+pub fn check_live_package_interval_cancel(package: script_package::Prepared) -> Result<()> {
+    check_live_package_until(package, 2, true)
+}
+
+fn check_live_package_until(
+    package: script_package::Prepared,
+    minimum_acks: u64,
+    expect_interval_cancel: bool,
+) -> Result<()> {
     let expected_failure = match package.lifecycle {
         Lifecycle::WatchdogCheck => Some((
             PACKAGE_WORKER_TIMEOUT,
@@ -1062,6 +1102,15 @@ fn check_live_package_until(package: script_package::Prepared, minimum_acks: u64
     while Instant::now() < until {
         let update = bridge.poll()?;
         if let Some(result) = update.terminal {
+            if expect_interval_cancel
+                && resumed
+                && updates + u64::from(update.snapshot.is_some()) == 2
+                && bridge.state.acknowledged_revision.load(Ordering::Acquire) == 2
+            {
+                result?;
+                println!("Live package interval cancelled after two accepted snapshots.");
+                return Ok(());
+            }
             if let Some((expected_error, evidence)) = expected_failure
                 && resumed
                 && updates == 1
@@ -1095,7 +1144,8 @@ fn check_live_package_until(package: script_package::Prepared, minimum_acks: u64
                 return Err("Failure fixture published an unexpected second snapshot".into());
             }
         }
-        if updates >= 2
+        if !expect_interval_cancel
+            && updates >= 2
             && bridge.state.acknowledged_revision.load(Ordering::Acquire) >= minimum_acks
         {
             bridge.shutdown()?;

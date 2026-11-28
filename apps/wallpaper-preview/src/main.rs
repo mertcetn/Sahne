@@ -57,6 +57,7 @@ fn main() -> Result<()> {
     let mut live_script_lifecycle = false;
     let mut isolated_script_preparation = false;
     let mut check_script_ack_pressure = false;
+    let mut check_script_interval_cancel = false;
     let mut sandbox_package_folder = None;
     let mut worker_live = None;
     let mut check_worker_live = false;
@@ -154,6 +155,9 @@ fn main() -> Result<()> {
                     "--check-isolated-script-ack-pressure <absolute-folder> checks at least 128 live revisions without a window."
                 );
                 println!(
+                    "--check-isolated-script-interval-cancel <absolute-folder> checks clean cancellation after two live updates."
+                );
+                println!(
                     "--check-isolated-script-worker-timeout <absolute-folder> runs a headless watchdog fixture with a live callback package."
                 );
                 println!(
@@ -240,6 +244,7 @@ fn main() -> Result<()> {
             | "--check-isolated-script-preview"
             | "--check-isolated-script-live"
             | "--check-isolated-script-ack-pressure"
+            | "--check-isolated-script-interval-cancel"
             | "--check-isolated-script-lifecycle"
             | "--check-trusted-script-lifecycle" => {
                 if script_package_folder.is_some() {
@@ -248,7 +253,10 @@ fn main() -> Result<()> {
                 check_script_package = arg.starts_with("--check-");
                 check_script_lifecycle = arg.ends_with("-lifecycle");
                 check_script_ack_pressure = arg == "--check-isolated-script-ack-pressure";
-                live_script_lifecycle = arg.ends_with("-live") || check_script_ack_pressure;
+                check_script_interval_cancel = arg == "--check-isolated-script-interval-cancel";
+                live_script_lifecycle = arg.ends_with("-live")
+                    || check_script_ack_pressure
+                    || check_script_interval_cancel;
                 isolated_script_preparation =
                     arg.starts_with("--isolated-") || arg.starts_with("--check-isolated-");
                 script_package_folder = Some(args.next().ok_or("Missing script package folder")?);
@@ -325,6 +333,8 @@ fn main() -> Result<()> {
         let package = script_package.ok_or("Missing script preview package")?;
         return if check_script_ack_pressure {
             live_clock::check_live_package_ack_pressure(package)
+        } else if check_script_interval_cancel {
+            live_clock::check_live_package_interval_cancel(package)
         } else if live_script_lifecycle {
             live_clock::check_live_package(package)
         } else {
