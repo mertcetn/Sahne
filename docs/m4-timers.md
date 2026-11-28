@@ -174,6 +174,8 @@ Run `--check-isolated-script-ack-pressure <absolute-folder>` with a live callbac
 
 The headless `--check-isolated-script-write-stall <absolute-folder>` fixture prepares a package with a 32 KiB script. The execution worker completes the handshake and stops reading before the host sends the scene program. The check requires the host watchdog to expire while the write is still pending, the I/O thread to exit, both profiles to be cleaned up, and zero scene updates.
 
+The isolated live package regression also exercises the 64-job Promise limit. At the limit, the last Promise job stages a DOM edit and the host accepts the updates. In the over-limit case, the second tick stages an edit and queues 65 jobs. The worker rejects that tick and the host retains the first accepted revision. Both cases verify intake and execution profile cleanup. Local report: `target/script-preview-validation/2e97c6539fa24b78a64774a354104990/summary.json`.
+
 The November 27, 2026 regression passed all 48 cases. The early-exit case preserved the first snapshot and detected the closed channel before the watchdog deadline. Local report: `target/script-preview-validation/0d25640fcd5240be98bf62f3a7716316/summary.json`.
 
 ## Native interval call limits
