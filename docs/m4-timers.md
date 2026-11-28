@@ -180,6 +180,8 @@ The scheduled isolated package path also verifies the Promise budget for pause a
 
 The isolated scheduler accepted both supported interval endpoints, 16 and 1000 milliseconds. It rejected 15, 1001, 32.5 and infinity during worker initialization. The rejected cases received no lifecycle acknowledgement or timer dispatch and still verified cleanup of both profiles. Local report: `target/script-preview-validation/b78d315ce8994690a5bb42f9f26790fa/summary.json`.
 
+The isolated live package regression also stages a valid text edit on one node and an invalid text edit on another node during the same callback. The host rejects the batch, retains revision 2 and publishes no replacement snapshot. Both AppContainer profiles are cleaned up. Local report: `target/script-preview-validation/264af0c00b354b13b0c987adb3242c63/summary.json`.
+
 The November 27, 2026 regression passed all 48 cases. The early-exit case preserved the first snapshot and detected the closed channel before the watchdog deadline. Local report: `target/script-preview-validation/0d25640fcd5240be98bf62f3a7716316/summary.json`.
 
 ## Native interval call limits

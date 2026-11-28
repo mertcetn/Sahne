@@ -86,6 +86,7 @@ $cases = @(
     @{ Name = 'isolated-script-live'; Isolated = $true; Live = $true; Script = '(() => { let phase = 0, calls = 0; return { intervalMs: 32, pause() { phase = 1; }, resume() { if (phase !== 1) throw new Error("private-fixture-error"); phase = 2; }, tick(document) { if (phase !== 2) throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Tick " + (++calls); } }; })()' }
     @{ Name = 'isolated-script-live-host-globals'; Isolated = $true; Live = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { if (typeof console !== "undefined" || typeof print !== "undefined" || typeof fetch !== "undefined" || typeof require !== "undefined" || typeof std !== "undefined" || typeof os !== "undefined") throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Tick " + (++calls); } }; })()' }
     @{ Name = 'isolated-script-live-rejected'; Isolated = $true; Live = $true; RuntimeReject = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Tick " + (++calls); if (calls === 2) throw new Error("private-fixture-error"); } }; })()' }
+    @{ Name = 'isolated-script-live-atomic-reject'; Isolated = $true; Live = $true; Preserved = '2 preserved after host scene rejection'; Html = '<span id="first" style="width:400px;height:24px">First</span><span id="status" style="width:400px;height:24px">Ready</span>'; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { const status = document.getElementById("status"); status.textContent = "Accepted"; if (++calls === 3) { document.getElementById("first").textContent = "Uncommitted"; status.textContent = String.fromCharCode(0); } } }; })()' }
     @{ Name = 'isolated-script-live-promise-at-limit'; Isolated = $true; Live = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { const status = document.getElementById("status"); const tick = ++calls; for (let job = 0; job < 64; job++) Promise.resolve().then(() => { if (job === 63) status.textContent = "Tick " + tick; }); } }; })()' }
     @{ Name = 'isolated-script-live-promise-over-limit'; Isolated = $true; Live = $true; RuntimeReject = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { const status = document.getElementById("status"); status.textContent = "Tick " + (++calls); if (calls === 2) { for (let job = 0; job < 65; job++) Promise.resolve().then(() => {}); } } }; })()' }
     @{ Name = 'isolated-script-ack-pressure'; Isolated = $true; AckPressure = $true; Script = '(() => { let calls = 0; return { intervalMs: 16, pause() {}, resume() {}, tick(document) { const node = document.getElementById("status"); if (calls > 0 && node.textContent !== "Tick " + calls) throw new Error("private-fixture-error"); node.textContent = "Tick " + (++calls); } }; })()' }
@@ -224,6 +225,11 @@ $results = foreach ($case in $cases) {
         if ($case.ContainsKey('Reject')) {
             $passed = $passed -and $result.ExitCode -ne 0 -and $cleanupCount -eq 0 -and
                 $stdout -notmatch $accepted -and $stderr.Contains("Package rejected by AppContainer $($case.Reject)")
+        }
+        elseif ($case.ContainsKey('Preserved')) {
+            $passed = $passed -and $result.ExitCode -ne 0 -and $cleanupCount -eq 1 -and
+                $stdout -notmatch $successPattern -and $stdout.Contains("Live package revision $($case.Preserved).") -and
+                $stderr.Contains('Package scene batch rejected')
         }
         elseif ($case.ContainsKey('RuntimeReject')) {
             $passed = $passed -and $result.ExitCode -ne 0 -and $cleanupCount -eq 1 -and
