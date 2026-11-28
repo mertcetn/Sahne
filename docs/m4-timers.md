@@ -122,7 +122,7 @@ target/release/wallpaper-preview.exe --trusted-script-live $folder --seconds 90
 target/release/wallpaper-preview.exe --check-trusted-script-live $folder
 ```
 
-The live preview requires a trusted package with the same `pause()`, `resume()` and `tick(document, value)` functions and an integer `intervalMs` from 16 through 1000. The timer runs for the preview lifetime. Use `--desktop` to attach behind Windows icons. `tickCount` is reserved for the bounded lifecycle check.
+The live preview requires a trusted package with `pause()` and `resume()` functions and one periodic callback. Supply an integer `intervalMs` from 16 through 1000 and a `tick(document, value)` function, or register the callback once with `setInterval(callback, delayMs)` during synchronous script setup and omit `intervalMs` and `tick`. The registered callback receives the same `document` and `value` arguments. `setInterval` returns handle 1. Its global binding is removed after setup, and a saved reference rejects calls after setup. The host schedules the same single timer in both forms. The timer runs for the preview lifetime. Use `--desktop` to attach behind Windows icons. `tickCount` is reserved for the bounded lifecycle check. Multiple timers, cancellation for package scripts and one-shot timer registration remain outside this API.
 
 The preview uses the existing Windows session, display and power notifications and the window's minimized state. It sends pause and resume between acknowledged updates. Acknowledged pause stops new ticks. After resume, the host waits for a new interval before dispatching the next tick. If the worker fails, the preview retains the last accepted scene. Windows session messages are documented by [Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/termserv/wm-wtssession-change).
 
@@ -183,6 +183,8 @@ The isolated scheduler accepted both supported interval endpoints, 16 and 1000 m
 The isolated lifecycle regression also verifies that explicit `undefined` preserves the default immediate callback. A null interval, a numeric string and a null tick count each fail worker initialization. Both AppContainer profiles are cleaned up on each outcome. Local report: `target/script-preview-validation/bd8b3a3240d94419bfbbbf6498d4bd6e/summary.json`.
 
 The isolated lifecycle check rejects a `tickCount` supplied without an interval. The isolated live mode rejects a missing interval and rejects a bounded `tickCount` even when the interval is valid. These failures occur during initialization, before any timer dispatch, and both AppContainer profiles are cleaned up. Local report: `target/script-preview-validation/5bcf952d23894b42ab659cdf440ebbef/summary.json`.
+
+The live interval registration regression verified pause, resume and two DOM updates. The same case verified that the global was gone after setup and that a retained registration function could no longer register a timer. Other cases rejected a second registration, a string delay and mixing registration with the callback object's timer fields. All 85 package cases passed. Local report: `target/script-preview-validation/73b2d609a0324f37a6db2873b1035510/summary.json`.
 
 The isolated live package regression also stages a valid text edit on one node and an invalid text edit on another node during the same callback. The host rejects the batch, retains revision 2 and publishes no replacement snapshot. Both AppContainer profiles are cleaned up. Local report: `target/script-preview-validation/264af0c00b354b13b0c987adb3242c63/summary.json`.
 

@@ -5,7 +5,7 @@ use rquickjs::{
     promise::PromiseState,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     rc::Rc,
     sync::{
@@ -31,6 +31,58 @@ fn optional_timer_number(callbacks: &Object<'_>, property: &str) -> rquickjs::Re
         .as_number()
         .map(Some)
         .ok_or_else(|| Error::new_from_js(value.type_of().as_str(), "number"))
+}
+
+fn valid_package_delay(milliseconds: f64) -> bool {
+    milliseconds.fract() == 0.0
+        && (wallpaper_scene::timer::MIN_DELAY.as_millis() as f64
+            ..=f64::from(wallpaper_protocol::MAX_PACKAGE_TICK_DELAY_MS))
+            .contains(&milliseconds)
+}
+
+type RegisteredInterval = (f64, Persistent<Function<'static>>);
+
+fn load_live_package<'js>(
+    ctx: &Ctx<'js>,
+    source: &str,
+) -> rquickjs::Result<(Object<'js>, Option<RegisteredInterval>)> {
+    let registration = Rc::new(RefCell::new(None));
+    let setup_open = Rc::new(Cell::new(true));
+    let register = {
+        let registration = Rc::clone(&registration);
+        let setup_open = Rc::clone(&setup_open);
+        Function::new(
+            ctx.clone(),
+            move |callback: Function<'js>, delay: Value<'js>| -> rquickjs::Result<u32> {
+                let mut registration = registration.borrow_mut();
+                let delay = delay
+                    .as_number()
+                    .filter(|value| valid_package_delay(*value));
+                if let Some(delay) = delay
+                    && setup_open.get()
+                    && registration.is_none()
+                {
+                    let ctx = callback.ctx().clone();
+                    *registration = Some((delay, Persistent::save(&ctx, callback)));
+                    Ok(1)
+                } else {
+                    Err(Error::new_from_js_message(
+                        "interval",
+                        "registration",
+                        "Expected one bounded interval during package setup",
+                    ))
+                }
+            },
+        )?
+    };
+    let globals = ctx.globals();
+    globals.set("setInterval", register)?;
+    let callbacks = ctx.eval(source);
+    setup_open.set(false);
+    let interval = registration.borrow_mut().take();
+    globals.remove("setInterval")?;
+    let callbacks = callbacks?;
+    Ok((callbacks, interval))
 }
 
 pub fn run(case: &str) -> Result<()> {
@@ -156,7 +208,7 @@ impl RegisteredClock {
             let callbacks: Object = setup.call((register, clear, clock))?;
             Ok((
                 Persistent::save(&ctx, adapter),
-                CallbackFunctions::capture(&ctx, &callbacks)?,
+                CallbackFunctions::capture(&ctx, &callbacks, None)?,
             ))
         })?;
         check_callback_budget(&runtime, &interrupted)?;
@@ -212,11 +264,18 @@ struct CallbackFunctions {
 }
 
 impl CallbackFunctions {
-    fn capture<'js>(ctx: &Ctx<'js>, callbacks: &Object<'js>) -> rquickjs::Result<Self> {
+    fn capture<'js>(
+        ctx: &Ctx<'js>,
+        callbacks: &Object<'js>,
+        registered_tick: Option<Persistent<Function<'static>>>,
+    ) -> rquickjs::Result<Self> {
         Ok(Self {
             pause: Persistent::save(ctx, callbacks.get::<_, Function>("pause")?),
             resume: Persistent::save(ctx, callbacks.get::<_, Function>("resume")?),
-            tick: Persistent::save(ctx, callbacks.get::<_, Function>("tick")?),
+            tick: match registered_tick {
+                Some(tick) => tick,
+                None => Persistent::save(ctx, callbacks.get::<_, Function>("tick")?),
+            },
         })
     }
 }
@@ -253,9 +312,12 @@ impl RetainedCallbacks {
         let (adapter, functions, (delay, ticks)) = context
             .with(|ctx| -> rquickjs::Result<_> {
                 let adapter = load_scene_adapter(&ctx)?;
-                let callbacks: Object = ctx.eval(source)?;
-                let functions = CallbackFunctions::capture(&ctx, &callbacks)?;
-                let delay: (Option<f64>, Option<f64>) = if read_interval {
+                let (callbacks, registration) = if live {
+                    load_live_package(&ctx, source)?
+                } else {
+                    (ctx.eval(source)?, None)
+                };
+                let (mut delay, ticks) = if read_interval {
                     (
                         optional_timer_number(&callbacks, "intervalMs")?,
                         optional_timer_number(&callbacks, "tickCount")?,
@@ -263,7 +325,21 @@ impl RetainedCallbacks {
                 } else {
                     (None, None)
                 };
-                Ok((Persistent::save(&ctx, adapter), functions, delay))
+                let registered_tick = if let Some((interval, tick)) = registration {
+                    if delay.is_some() || !callbacks.get::<_, Value>("tick")?.is_undefined() {
+                        return Err(Error::new_from_js_message(
+                            "interval",
+                            "registration",
+                            "Use either setInterval or intervalMs and tick",
+                        ));
+                    }
+                    delay = Some(interval);
+                    Some(tick)
+                } else {
+                    None
+                };
+                let functions = CallbackFunctions::capture(&ctx, &callbacks, registered_tick)?;
+                Ok((Persistent::save(&ctx, adapter), functions, (delay, ticks)))
             })
             .map_err(|_| "Expected an object with pause, resume and tick callbacks")?;
         check_callback_budget(&runtime, &interrupted)?;
@@ -272,12 +348,7 @@ impl RetainedCallbacks {
             return Err("Live package requires an interval without a tick count".into());
         }
         let timer = match delay {
-            Some(value)
-                if value.fract() == 0.0
-                    && (wallpaper_scene::timer::MIN_DELAY.as_millis() as f64
-                        ..=f64::from(wallpaper_protocol::MAX_PACKAGE_TICK_DELAY_MS))
-                        .contains(&value) =>
-            {
+            Some(value) if valid_package_delay(value) => {
                 let ticks = ticks.unwrap_or(1.0);
                 if ticks.fract() != 0.0
                     || !(1.0..=f64::from(wallpaper_protocol::MAX_PACKAGE_TICKS)).contains(&ticks)
