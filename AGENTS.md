@@ -6,6 +6,8 @@ This file must contain only rules for working on this project. Under no circumst
 
 - Keep changes within the requested task scope and avoid unrelated modifications.
 - Preserve the user's existing work and uncommitted changes.
+- Continue through the active module. Pause only when user input or visual verification is required, an error is encountered, or the module is complete. Explain why work paused and what remains.
+- Carry out routine implementation and validation independently. Continue after each verified change and intermediate commit.
 
 ## Documentation
 
@@ -22,6 +24,7 @@ This file must contain only rules for working on this project. Under no circumst
 - Every commit pushed to `release` must automatically trigger a GitHub Actions workflow that builds the project and publishes the resulting artifacts through GitHub Releases.
 - Run and verify tests that the agent can execute without asking the user to repeat them. Request user testing only when visual judgment, physical interaction, unavailable hardware, or another necessary user input is required.
 - Create commits after applicable validation and user authorization. Do not request repeated testing approval for checks the agent can verify. Never treat the user's silence as authorization.
+- When ongoing commits are authorized, commit at logical checkpoints during the module. Each commit must contain one coherent, independently verified change. Avoid bundling unrelated changes or pausing solely to request approval for an already authorized commit.
 - Without an explicit user instruction, do not discard user changes, rewrite Git history, force-push, or push to `release`.
 
 ## Validation and Task Delivery
