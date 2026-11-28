@@ -46,6 +46,7 @@ type RegisteredInterval = (f64, Persistent<Function<'static>>);
 struct LiveIntervalControl {
     in_tick: Cell<bool>,
     cancelled: Cell<bool>,
+    one_shot: Cell<bool>,
 }
 
 fn load_live_package<'js>(
@@ -55,10 +56,12 @@ fn load_live_package<'js>(
 ) -> rquickjs::Result<(Object<'js>, Option<RegisteredInterval>)> {
     let registration = Rc::new(RefCell::new(None));
     let setup_open = Rc::new(Cell::new(true));
-    let register = {
+    let globals = ctx.globals();
+    for (name, one_shot) in [("setInterval", false), ("setTimeout", true)] {
         let registration = Rc::clone(&registration);
         let setup_open = Rc::clone(&setup_open);
-        Function::new(
+        let control = Rc::clone(control);
+        let register = Function::new(
             ctx.clone(),
             move |callback: Function<'js>, delay: Value<'js>| -> rquickjs::Result<u32> {
                 let mut registration = registration.borrow_mut();
@@ -71,18 +74,19 @@ fn load_live_package<'js>(
                 {
                     let ctx = callback.ctx().clone();
                     *registration = Some((delay, Persistent::save(&ctx, callback)));
+                    control.one_shot.set(one_shot);
                     Ok(1)
                 } else {
                     Err(Error::new_from_js_message(
                         "interval",
                         "registration",
-                        "Expected one bounded interval during package setup",
+                        "Expected one bounded timer during package setup",
                     ))
                 }
             },
-        )?
-    };
-    let globals = ctx.globals();
+        )?;
+        globals.set(name, register)?;
+    }
     let clear_control = Rc::clone(control);
     let clear = Function::new(
         ctx.clone(),
@@ -90,6 +94,7 @@ fn load_live_package<'js>(
             if handle.as_number() != Some(1.0)
                 || !clear_control.in_tick.get()
                 || clear_control.cancelled.get()
+                || clear_control.one_shot.get()
             {
                 return Err(Error::new_from_js_message(
                     "interval",
@@ -102,13 +107,13 @@ fn load_live_package<'js>(
         },
     )?;
     globals.set("clearInterval", clear)?;
-    globals.set("setInterval", register)?;
     let callbacks = ctx.eval(source);
     setup_open.set(false);
     let interval = registration.borrow_mut().take();
     globals.remove("setInterval")?;
+    globals.remove("setTimeout")?;
     let callbacks = callbacks?;
-    if interval.is_none() {
+    if interval.is_none() || control.one_shot.get() {
         globals.remove("clearInterval")?;
     }
     Ok((callbacks, interval))
@@ -363,7 +368,7 @@ impl RetainedCallbacks {
                         return Err(Error::new_from_js_message(
                             "interval",
                             "registration",
-                            "Use either setInterval or intervalMs and tick",
+                            "Use one timer registration or intervalMs and tick",
                         ));
                     }
                     delay = Some(interval);
@@ -425,10 +430,10 @@ impl RetainedCallbacks {
         result
     }
 
-    pub fn interval_cancelled(&self) -> bool {
+    pub fn timer_finishes_after_tick(&self) -> bool {
         self.interval
             .as_ref()
-            .is_some_and(|interval| interval.cancelled.get())
+            .is_some_and(|interval| interval.cancelled.get() || interval.one_shot.get())
     }
 
     fn run_tick(&self, bindings: &[Binding], display_time: &str) -> Result<Vec<Edit>> {

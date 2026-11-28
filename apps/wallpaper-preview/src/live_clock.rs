@@ -1051,21 +1051,24 @@ pub fn check_package(package: script_package::Prepared) -> Result<()> {
 }
 
 pub fn check_live_package(package: script_package::Prepared) -> Result<()> {
-    check_live_package_until(package, 2, false)
+    check_live_package_until(package, 2, None)
 }
 
 pub fn check_live_package_ack_pressure(package: script_package::Prepared) -> Result<()> {
-    check_live_package_until(package, 128, false)
+    check_live_package_until(package, 128, None)
 }
 
-pub fn check_live_package_interval_cancel(package: script_package::Prepared) -> Result<()> {
-    check_live_package_until(package, 2, true)
+pub fn check_live_package_timer_completion(
+    package: script_package::Prepared,
+    expected: u64,
+) -> Result<()> {
+    check_live_package_until(package, expected, Some(expected))
 }
 
 fn check_live_package_until(
     package: script_package::Prepared,
     minimum_acks: u64,
-    expect_interval_cancel: bool,
+    expected_timer_completion: Option<u64>,
 ) -> Result<()> {
     let expected_failure = match package.lifecycle {
         Lifecycle::WatchdogCheck => Some((
@@ -1102,13 +1105,17 @@ fn check_live_package_until(
     while Instant::now() < until {
         let update = bridge.poll()?;
         if let Some(result) = update.terminal {
-            if expect_interval_cancel
+            if let Some(expected) = expected_timer_completion
                 && resumed
-                && updates + u64::from(update.snapshot.is_some()) == 2
-                && bridge.state.acknowledged_revision.load(Ordering::Acquire) == 2
+                && updates + u64::from(update.snapshot.is_some()) == expected
+                && bridge.state.acknowledged_revision.load(Ordering::Acquire) == expected
             {
                 result?;
-                println!("Live package interval cancelled after two accepted snapshots.");
+                if expected == 2 {
+                    println!("Live package interval cancelled after two accepted snapshots.");
+                } else {
+                    println!("Live package timeout completed after one accepted snapshot.");
+                }
                 return Ok(());
             }
             if let Some((expected_error, evidence)) = expected_failure
@@ -1144,7 +1151,7 @@ fn check_live_package_until(
                 return Err("Failure fixture published an unexpected second snapshot".into());
             }
         }
-        if !expect_interval_cancel
+        if expected_timer_completion.is_none()
             && updates >= 2
             && bridge.state.acknowledged_revision.load(Ordering::Acquire) >= minimum_acks
         {

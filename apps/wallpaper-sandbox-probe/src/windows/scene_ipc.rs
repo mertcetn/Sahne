@@ -926,7 +926,7 @@ pub fn worker(
         let cancelled = mode.is_live_package()
             && local_callbacks
                 .as_ref()
-                .is_some_and(script::RetainedCallbacks::interval_cancelled);
+                .is_some_and(script::RetainedCallbacks::timer_finishes_after_tick);
         if cancelled {
             send(
                 output,

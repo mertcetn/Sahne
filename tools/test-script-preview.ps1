@@ -97,6 +97,8 @@ $cases = @(
     @{ Name = 'isolated-script-live-registered-interval-conflict'; Isolated = $true; Live = $true; InvalidDelay = $true; Script = '(() => { setInterval(() => {}, 32); return { intervalMs: 32, pause() {}, resume() {}, tick() {} }; })()' }
     @{ Name = 'isolated-script-live-interval-cancel'; Isolated = $true; IntervalCancel = $true; Script = '(() => { let calls = 0; const handle = setInterval((document) => { const tick = ++calls; document.getElementById("status").textContent = "Tick " + tick; if (tick === 1) { let rejected = false; try { clearInterval(handle + 1); } catch (_) { rejected = true; } if (!rejected) throw new Error("private-fixture-error"); } if (tick === 2) clearInterval(handle); }, 32); return { pause() {}, resume() {} }; })()' }
     @{ Name = 'isolated-script-live-interval-cancel-in-setup'; Isolated = $true; Live = $true; InvalidDelay = $true; Script = '(() => { const handle = setInterval(() => {}, 32); clearInterval(handle); return { pause() {}, resume() {} }; })()' }
+    @{ Name = 'isolated-script-live-timeout'; Isolated = $true; OneShotTimer = $true; Script = '(() => { let phase = 0; if (setTimeout((document) => { if (phase !== 2 || typeof setTimeout !== "undefined" || typeof clearInterval !== "undefined") throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Once"; }, 32) !== 1) throw new Error("private-fixture-error"); return { pause() { phase = 1; }, resume() { if (phase !== 1) throw new Error("private-fixture-error"); phase = 2; } }; })()' }
+    @{ Name = 'isolated-script-live-mixed-timers'; Isolated = $true; Live = $true; InvalidDelay = $true; Script = '(() => { setTimeout(() => {}, 32); setInterval(() => {}, 32); return { pause() {}, resume() {} }; })()' }
     @{ Name = 'isolated-script-live-host-globals'; Isolated = $true; Live = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { if (typeof console !== "undefined" || typeof print !== "undefined" || typeof fetch !== "undefined" || typeof require !== "undefined" || typeof std !== "undefined" || typeof os !== "undefined") throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Tick " + (++calls); } }; })()' }
     @{ Name = 'isolated-script-live-rejected'; Isolated = $true; Live = $true; RuntimeReject = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Tick " + (++calls); if (calls === 2) throw new Error("private-fixture-error"); } }; })()' }
     @{ Name = 'isolated-script-live-atomic-reject'; Isolated = $true; Live = $true; Preserved = '2 preserved after host scene rejection'; Html = '<span id="first" style="width:400px;height:24px">First</span><span id="status" style="width:400px;height:24px">Ready</span>'; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { const status = document.getElementById("status"); status.textContent = "Accepted"; if (++calls === 3) { document.getElementById("first").textContent = "Uncommitted"; status.textContent = String.fromCharCode(0); } } }; })()' }
@@ -188,6 +190,7 @@ $results = foreach ($case in $cases) {
         elseif ($case.ContainsKey('ContextFault')) { "--check-isolated-script-$($case.ContextFault)" }
         elseif ($case.ContainsKey('AckPressure')) { '--check-isolated-script-ack-pressure' }
         elseif ($case.ContainsKey('IntervalCancel')) { '--check-isolated-script-interval-cancel' }
+        elseif ($case.ContainsKey('OneShotTimer')) { '--check-isolated-script-timeout' }
         elseif ($case.ContainsKey('WriteStall')) { '--check-isolated-script-write-stall' }
         elseif ($case.ContainsKey('Isolated') -and $case.ContainsKey('Live')) { '--check-isolated-script-live' }
         elseif ($case.ContainsKey('Isolated') -and $case.ContainsKey('Lifecycle')) { '--check-isolated-script-lifecycle' }
@@ -234,6 +237,7 @@ $results = foreach ($case in $cases) {
             }
             elseif ($case.ContainsKey('AckPressure')) { '(?m)^Live package ACK pressure verified: (?<revisions>[0-9]+) revisions\.\r?$' }
             elseif ($case.ContainsKey('IntervalCancel')) { '(?m)^Live package interval cancelled after two accepted snapshots\.\r?$' }
+            elseif ($case.ContainsKey('OneShotTimer')) { '(?m)^Live package timeout completed after one accepted snapshot\.\r?$' }
             elseif ($case.ContainsKey('WriteStall')) { '(?m)^Package watchdog stopped worker while the program write was pending\.\r?$' }
             elseif ($case.ContainsKey('Live')) { '(?m)^Live package pause, resume and two updates verified\.\r?$' }
             else { $accepted.Replace('(true|false)', 'true') }
