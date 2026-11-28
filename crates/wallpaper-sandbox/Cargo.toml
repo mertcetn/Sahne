@@ -5,5 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+dns-probe = ["windows-sys/Win32_NetworkManagement_Dns"]
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Memory", "Win32_System_SystemServices", "Win32_System_Diagnostics_Debug", "Win32_System_Com", "Win32_System_Registry"] }

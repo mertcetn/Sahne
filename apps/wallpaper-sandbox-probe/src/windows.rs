@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wallpaper_protocol::{Body, Message, read_frame, write_frame};
+use wallpaper_sandbox::dns_fixture_name;
 mod attempt;
 mod package;
 mod retry;
@@ -19,9 +20,6 @@ type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 const EXPECTED: u32 = 23;
 const HANDLES_ARMED: u32 = EXPECTED | 256;
 const INVALID_HANDLE_EXIT: u32 = 0xc0000008;
-fn dns_fixture_name(session: u64) -> String {
-    format!("sahne-probe-{session:016x}.invalid.")
-}
 #[derive(Debug, PartialEq, Eq)]
 enum ProbeReply {
     Report(u32),
@@ -306,6 +304,7 @@ fn worker(args: &[String]) -> Result<()> {
         | "network-egress-udp"
         | "network-egress-udp-v6"
         | "network-dns"
+        | "network-dns-records"
         | "memory"
         | "memory-incremental"
         | "cpu-busy"
@@ -370,6 +369,24 @@ fn worker(args: &[String]) -> Result<()> {
                             "DNS policy result inconclusive: {:?}",
                             lookup.map(|_| ()).map_err(|error| error.raw_os_error())
                         ),
+                    },
+                ),
+            )?;
+            output.flush()?;
+            return Ok(());
+        }
+    }
+    if case == "network-dns-records" {
+        let [a, aaaa] = wallpaper_sandbox::probe_dns_record_statuses(session);
+        if !matches!(a, 5 | 10013) || !matches!(aaaa, 5 | 10013) {
+            write_frame(
+                &mut output,
+                &envelope(
+                    session,
+                    2,
+                    Body::Reject {
+                        code: 1,
+                        message: format!("DNS record policy inconclusive: A={a}, AAAA={aaaa}"),
                     },
                 ),
             )?;
@@ -685,6 +702,9 @@ fn host(args: &[String]) -> Result<()> {
             "DNS isolation case: network-dns. Attempts one fixed-format .invalid lookup. Name-not-found and timeouts are inconclusive."
         );
         println!(
+            "DNS record case: network-dns-records. Requires explicit DNS API denial separately for A and AAAA."
+        );
+        println!(
             "UDP loopback cases: network-loopback-udp (IPv4) and network-loopback-udp-v6 (IPv6). Each uses a fixed datagram and a host-verified local listener. A send without an access denial is inconclusive unless the receiver observes delivery."
         );
         println!(
@@ -776,6 +796,7 @@ fn host(args: &[String]) -> Result<()> {
             "network-egress-udp",
             "network-egress-udp-v6",
             "network-dns",
+            "network-dns-records",
             "memory",
             "memory-incremental",
             "cpu-busy",
@@ -868,6 +889,7 @@ fn host(args: &[String]) -> Result<()> {
                 | "network-egress-udp"
                 | "network-egress-udp-v6"
                 | "network-dns"
+                | "network-dns-records"
                 | "memory"
                 | "memory-incremental"
                 | "process"
@@ -941,6 +963,9 @@ fn host(args: &[String]) -> Result<()> {
                 }
                 if case == "network-dns" {
                     println!("Explicit DNS API access denial confirmed.");
+                }
+                if case == "network-dns-records" {
+                    println!("Explicit DNS API access denial confirmed for A and AAAA.");
                 }
                 if case == "memory" {
                     println!(

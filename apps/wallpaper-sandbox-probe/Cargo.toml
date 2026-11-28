@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 wallpaper-protocol = { path = "../../crates/wallpaper-protocol" }
-wallpaper-sandbox = { path = "../../crates/wallpaper-sandbox" }
+wallpaper-sandbox = { path = "../../crates/wallpaper-sandbox", features = ["dns-probe"] }
 
 [target.'cfg(windows)'.dependencies]
 wallpaper-compiler = { path = "../../crates/wallpaper-compiler", features = ["fixtures"] }

@@ -430,6 +430,8 @@ The worker separately confirms staged text/executable reads, staging enumeration
 
 The fixed registry probe also writes and reads a sentinel using a handle scoped to the worker's own AppContainer registry storage. It closes that handle before the host deletes the profile. See [Registry matrix](m2-registry.md).
 
+The Windows probe enables an optional binding for fixed A and AAAA queries through the native DNS API. It uses the existing locked `windows-sys` bindings and the Windows system DLL. The preview does not enable this feature independently or expose a DNS API to package scripts. See [Windows resolver fixture](m2-loopback.md#windows-resolver-fixture).
+
 ## 26. M2 explicit profile-storage cleanup
 
 The native Profile owner resolves its actual SID's data directory, binds the returned path to its generated profile root and verifies a nonempty synthetic storage control before launch. After Job stop/wait and reader join, normal completion explicitly deletes the owned OS profile and requires the previously observed root to be absent. Errors propagate before recovery admits another worker. Drop remains a best-effort fallback for partial construction/early failure.

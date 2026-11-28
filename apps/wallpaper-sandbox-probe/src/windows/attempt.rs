@@ -139,7 +139,7 @@ impl ProbeAttempt {
                 sandbox.worker_process_id()?
             );
         }
-        if case == "network-dns" {
+        if matches!(case, "network-dns" | "network-dns-records") {
             println!("DNS fixture name: {}", super::dns_fixture_name(session));
             println!(
                 "DNS fixture worker process: {}",

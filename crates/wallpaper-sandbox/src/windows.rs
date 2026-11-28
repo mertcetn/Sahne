@@ -28,9 +28,13 @@ use windows_sys::Win32::{
     },
 };
 mod cpu;
+#[cfg(feature = "dns-probe")]
+mod dns;
 mod filesystem;
 mod memory;
 pub use cpu::probe_cpu_budget;
+#[cfg(feature = "dns-probe")]
+pub use dns::{dns_fixture_name, probe_dns_record_statuses};
 pub use memory::probe_incremental_memory;
 mod profile;
 mod registry;
@@ -688,6 +692,7 @@ pub fn spawn_probe(
         "network-egress-udp",
         "network-egress-udp-v6",
         "network-dns",
+        "network-dns-records",
         "memory",
         "memory-incremental",
         "process",
