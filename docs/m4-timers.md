@@ -182,6 +182,8 @@ The isolated scheduler accepted both supported interval endpoints, 16 and 1000 m
 
 The isolated lifecycle regression also verifies that explicit `undefined` preserves the default immediate callback. A null interval, a numeric string and a null tick count each fail worker initialization. Both AppContainer profiles are cleaned up on each outcome. Local report: `target/script-preview-validation/bd8b3a3240d94419bfbbbf6498d4bd6e/summary.json`.
 
+The isolated lifecycle check rejects a `tickCount` supplied without an interval. The isolated live mode rejects a missing interval and rejects a bounded `tickCount` even when the interval is valid. These failures occur during initialization, before any timer dispatch, and both AppContainer profiles are cleaned up. Local report: `target/script-preview-validation/5bcf952d23894b42ab659cdf440ebbef/summary.json`.
+
 The isolated live package regression also stages a valid text edit on one node and an invalid text edit on another node during the same callback. The host rejects the batch, retains revision 2 and publishes no replacement snapshot. Both AppContainer profiles are cleaned up. Local report: `target/script-preview-validation/264af0c00b354b13b0c987adb3242c63/summary.json`.
 
 The November 27, 2026 regression passed all 48 cases. The early-exit case preserved the first snapshot and detected the closed channel before the watchdog deadline. Local report: `target/script-preview-validation/0d25640fcd5240be98bf62f3a7716316/summary.json`.
