@@ -62,6 +62,21 @@ On November 26, 2026, the [OSV batch API](https://google.github.io/osv.dev/post-
 
 The Windows dependency tree still resolves `rquickjs-sys 0.14.0` for the sandbox worker. The upstream APIs exposed the same ten QuickJS-NG advisories and zero rquickjs repository advisories. The previously documented embedded C snapshot and advisory-range uncertainty still apply. The refresh checked public advisory records and the Windows dependency tree. Source re-audit, exploitability assessment for new runtime surfaces and integrated isolation acceptance remain open. [QuickJS-NG advisories](https://api.github.com/repos/quickjs-ng/quickjs/security-advisories), [rquickjs advisories](https://api.github.com/repos/DelSkayn/rquickjs/security-advisories), [QuickJS-NG security policy](https://github.com/quickjs-ng/quickjs/security/policy)
 
+## M4 package execution source review
+
+On November 28, 2026, the reviewed Windows package path still resolved `rquickjs-sys 0.14.0` through `rquickjs 0.14.0` with only `std`. The review followed source preparation, wire decoding, context creation, evaluation and callback completion. It covered the exposed integration and the corresponding pinned Rust wrapper. A comprehensive native engine audit remains open.
+
+| Boundary | Verified implementation |
+| --- | --- |
+| Package to worker | The script program is UTF-8 source with a length from 1 byte through 32 KiB and no embedded NUL. Host preparation and worker decoding enforce the source limits before evaluation. The path does not accept precompiled bytecode. |
+| Worker to engine | The worker requires an AppContainer token. The custom context installs base objects, evaluation and Promises. The pinned wrapper's default `Ctx::eval` passes strict global source to `JS_Eval`. The application installs no module loader or native module. |
+| Engine to host | The Rust worker prepares the DOM adapter before package source evaluation. The adapter stages bounded edits. Host binding and transaction validation govern scene publication. |
+| Resource limits | The interpreter uses the default C allocator with a 16 MiB heap cap and a 256 KiB stack cap. Cooperative interruption and a 64-job drain limit bound the callback path. The separate Windows Job and host watchdog remain necessary for native stalls. |
+
+Base JavaScript objects and source evaluation leave the parser, evaluator and Promise machinery reachable. Omitting optional globals and the module loader reduces the exposed surface. It does not establish that the reachable C implementation is free of defects. Keep the current trusted-package scope while the G2 review is open. [Pinned wrapper](https://github.com/DelSkayn/rquickjs/tree/d7ef5eeae702fea24c03643064de454f1c1dd4b0) · [Pinned engine](https://github.com/quickjs-ng/quickjs/tree/0fdea21ff1090084e91dad812b343d92e79ba9d9) · [QuickJS-NG security policy](https://github.com/quickjs-ng/quickjs/security/policy)
+
+The isolated package regression included a valid JavaScript module alongside the entry script. A dynamic import of that file was rejected. Its rejection branch successfully staged and committed a DOM update, and both profiles were cleaned up. All 61 headless package cases passed. Local report: `target/script-preview-validation/3e255d9cfd864870a9924fad01fb2f10/summary.json`.
+
 ## Primary references consulted
 
 - [Published rquickjs version](https://crates.io/crates/rquickjs/0.14.0), [owners API](https://crates.io/api/v1/crates/rquickjs/owners)
