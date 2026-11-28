@@ -194,6 +194,8 @@ The live cancellation regression verified that a wrong handle raises an error wi
 
 The one-shot regression verifies that the callback runs after pause and resume, publishes exactly one snapshot, and completes with both AppContainer profiles cleaned up. A second case rejects combining interval and timeout registrations. All 89 headless package cases passed. Local report: `target/script-preview-validation/d98659c6f93946b6bde4056c083d2d4f/summary.json`.
 
+On November 28, 2026, a local Windows desktop check displayed the one-shot package behind the desktop icons. The user confirmed the updated text stayed visible after the worker finished. The preview log recorded one accepted worker snapshot, both profile cleanups and scene retention after normal worker completion. Local evidence: `target/timeout-visual-check/ad43cafa8c974abb832225b910bc73ed/desktop.stderr.log` and `desktop.stdout.log`.
+
 The isolated live package regression also stages a valid text edit on one node and an invalid text edit on another node during the same callback. The host rejects the batch, retains revision 2 and publishes no replacement snapshot. Both AppContainer profiles are cleaned up. Local report: `target/script-preview-validation/264af0c00b354b13b0c987adb3242c63/summary.json`.
 
 The November 27, 2026 regression passed all 48 cases. The early-exit case preserved the first snapshot and detected the closed channel before the watchdog deadline. Local report: `target/script-preview-validation/0d25640fcd5240be98bf62f3a7716316/summary.json`.
