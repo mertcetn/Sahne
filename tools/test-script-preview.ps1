@@ -74,6 +74,9 @@ $cases = @(
     @{ Name = 'isolated-script-too-many-bindings'; Isolated = $true; Targets = 33; Script = '() => {}'; Reject = 'script preparation' }
     @{ Name = 'isolated-script-missing-source'; Isolated = $true; Reject = 'validation' }
     @{ Name = 'isolated-script-scheduled'; Isolated = $true; Lifecycle = $true; Ticks = 3; Changed = 'true'; Script = '(() => { let calls = 0; return { intervalMs: 16, tickCount: 3, pause() {}, resume() {}, tick(document) { const node = document.getElementById("status"); if (calls > 0 && node.textContent !== "Tick " + calls) throw new Error("private-fixture-error"); node.textContent = "Tick " + (++calls); } }; })()' }
+    @{ Name = 'isolated-lifecycle-promise-at-limit'; Isolated = $true; Lifecycle = $true; Ticks = 1; Changed = 'true'; Script = '(() => { let phase = 0; const queue = (next) => { for (let i = 0; i < 64; i++) Promise.resolve().then(() => { if (i === 63) phase = next; }); }; return { intervalMs: 16, pause() { queue(1); }, resume() { if (phase !== 1) throw new Error("private-fixture-error"); queue(2); }, tick(document) { if (phase !== 2) throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Updated"; } }; })()' }
+    @{ Name = 'isolated-lifecycle-pause-promise-over-limit'; Isolated = $true; Lifecycle = $true; RejectPause = $true; Script = '({ intervalMs: 16, pause() { for (let i = 0; i < 65; i++) Promise.resolve().then(() => {}); }, resume() {}, tick() {} })' }
+    @{ Name = 'isolated-lifecycle-resume-promise-over-limit'; Isolated = $true; Lifecycle = $true; Script = '({ intervalMs: 16, pause() {}, resume() { for (let i = 0; i < 65; i++) Promise.resolve().then(() => {}); }, tick() {} })' }
     @{ Name = 'isolated-script-invalid-timer'; Isolated = $true; Lifecycle = $true; InvalidDelay = $true; Script = '({ intervalMs: 16, tickCount: 4, pause() {}, resume() {}, tick() {} })' }
     @{ Name = 'isolated-script-live'; Isolated = $true; Live = $true; Script = '(() => { let phase = 0, calls = 0; return { intervalMs: 32, pause() { phase = 1; }, resume() { if (phase !== 1) throw new Error("private-fixture-error"); phase = 2; }, tick(document) { if (phase !== 2) throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Tick " + (++calls); } }; })()' }
     @{ Name = 'isolated-script-live-host-globals'; Isolated = $true; Live = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { if (typeof console !== "undefined" || typeof print !== "undefined" || typeof fetch !== "undefined" || typeof require !== "undefined" || typeof std !== "undefined" || typeof os !== "undefined") throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Tick " + (++calls); } }; })()' }
@@ -273,8 +276,12 @@ $results = foreach ($case in $cases) {
                 $dispatches[1].Index -gt $acks[0].Index -and $result.ExitCode -ne 0 -and
                 $stdout -notmatch $accepted -and $stderr.Contains('Package scene batch rejected')
         }
+        elseif ($case.ContainsKey('RejectPause')) {
+            $passed = $passed -and $pause -eq -1 -and $resume -eq -1 -and $dispatches.Count -eq 0 -and $acks.Count -eq 0 -and
+                $result.ExitCode -ne 0 -and $stdout -notmatch $accepted -and $stderr.Contains('Package pause callback rejected')
+        }
         else {
-            $passed = $passed -and $pause -ge 0 -and $resume -eq -1 -and $dispatches.Count -eq 0 -and $result.ExitCode -ne 0 -and
+            $passed = $passed -and $pause -ge 0 -and $resume -eq -1 -and $dispatches.Count -eq 0 -and $acks.Count -eq 0 -and $result.ExitCode -ne 0 -and
                 $stdout -notmatch $accepted -and $stderr.Contains('Package resume callback rejected')
         }
     }

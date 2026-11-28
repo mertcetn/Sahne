@@ -176,6 +176,8 @@ The headless `--check-isolated-script-write-stall <absolute-folder>` fixture pre
 
 The isolated live package regression also exercises the 64-job Promise limit. At the limit, the last Promise job stages a DOM edit and the host accepts the updates. In the over-limit case, the second tick stages an edit and queues 65 jobs. The worker rejects that tick and the host retains the first accepted revision. Both cases verify intake and execution profile cleanup. Local report: `target/script-preview-validation/2e97c6539fa24b78a64774a354104990/summary.json`.
 
+The scheduled isolated package path also verifies the Promise budget for pause and resume callbacks. With 64 jobs in each callback, the final job updates state that the following callback or tick requires. The host acknowledges both lifecycle events and accepts one scene revision. If either callback queues 65 jobs, the host receives no acknowledgement for that callback and dispatches no tick. Both AppContainer profiles are cleaned up in all three cases. Local report: `target/script-preview-validation/0f6e4d1d3a314189841abedf2d01b3d7/summary.json`.
+
 The November 27, 2026 regression passed all 48 cases. The early-exit case preserved the first snapshot and detected the closed channel before the watchdog deadline. Local report: `target/script-preview-validation/0d25640fcd5240be98bf62f3a7716316/summary.json`.
 
 ## Native interval call limits
