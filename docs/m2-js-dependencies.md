@@ -77,6 +77,8 @@ Base JavaScript objects and source evaluation leave the parser, evaluator and Pr
 
 The isolated package regression included a valid JavaScript module alongside the entry script. A dynamic import of that file was rejected. Its rejection branch successfully staged and committed a DOM update, and both profiles were cleaned up. All 61 headless package cases passed. Local report: `target/script-preview-validation/3e255d9cfd864870a9924fad01fb2f10/summary.json`.
 
+Two additional package cases exercised source rejection before execution. The intake helper rejected malformed UTF-8 during package validation and rejected embedded NUL during script preparation. Both cases verified helper cleanup, zero execution-worker cleanups and no accepted scene update. All 63 headless package cases passed. Local report: `target/script-preview-validation/57164c1d432b4d668b8bfa4c41504a58/summary.json`.
+
 ## Primary references consulted
 
 - [Published rquickjs version](https://crates.io/crates/rquickjs/0.14.0), [owners API](https://crates.io/api/v1/crates/rquickjs/owners)

@@ -68,6 +68,8 @@ $cases = @(
     @{ Name = 'isolated-script-no-module-loader'; Isolated = $true; ModuleSource = 'export const value = 1;'; Script = '(document) => import("./fixture-module.js").then(() => { throw new Error("private-fixture-error"); }, () => { document.getElementById("status").textContent = "Updated"; })' }
     @{ Name = 'isolated-script-source-at-limit'; Isolated = $true; ScriptBytes = 32 * 1024; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
     @{ Name = 'isolated-script-source-over-limit'; Isolated = $true; ScriptBytes = (32 * 1024) + 1; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }'; Reject = 'script preparation' }
+    @{ Name = 'isolated-script-source-nul'; Isolated = $true; Script = '() => {}'; ScriptSuffix = [byte[]]@(0); Reject = 'script preparation' }
+    @{ Name = 'isolated-script-source-invalid-utf8'; Isolated = $true; Script = '() => {}'; ScriptSuffix = [byte[]]@(0xc3, 0x28); Reject = 'validation' }
     @{ Name = 'isolated-script-runtime-rejected'; Isolated = $true; Script = '() => { throw new Error("private-fixture-error"); }'; RuntimeReject = $true }
     @{ Name = 'isolated-script-too-many-bindings'; Isolated = $true; Targets = 33; Script = '() => {}'; Reject = 'script preparation' }
     @{ Name = 'isolated-script-missing-source'; Isolated = $true; Reject = 'validation' }
@@ -127,7 +129,12 @@ $results = foreach ($case in $cases) {
         }
     }
     if ($case.ContainsKey('Script')) {
-        [IO.File]::WriteAllText((Join-Path $inputFolder 'update.js'), $case.Script)
+        $scriptPath = Join-Path $inputFolder 'update.js'
+        if ($case.ContainsKey('ScriptSuffix')) {
+            [IO.File]::WriteAllBytes($scriptPath, [byte[]]([Text.Encoding]::UTF8.GetBytes($case.Script) + $case.ScriptSuffix))
+        } else {
+            [IO.File]::WriteAllText($scriptPath, $case.Script)
+        }
     }
     if ($case.ContainsKey('ModuleSource')) {
         [IO.File]::WriteAllText((Join-Path $inputFolder 'fixture-module.js'), $case.ModuleSource)
