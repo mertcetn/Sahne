@@ -875,3 +875,16 @@ The exchange tracks whether the scene program write has started and completed. T
 ## 129. M4 unexpected response burst
 
 The live package bridge reads the expected response for one tick and terminates when the first message has an unexpected kind. The wrong-message fixture sends a bounded burst and keeps the pipe open. The check requires the immediate protocol rejection, preservation of the first accepted snapshot and Job and profile cleanup.
+
+## 130. Wallpaper capacity and resource policy
+
+The M4 prototype caps package contents at 64 MiB, individual files at 16 MiB, PNG dimensions at 4096 pixels per axis, and aggregate decoded image data at 128 MiB. Scene validation also caps the authored canvas at 8192 pixels per axis and 32 Mi pixels total. These limits define the current validated prototype. The product capacity work belongs to M5.
+
+| Current behavior | Planned M5 change |
+| --- | --- |
+| Package intake captures the package within a fixed byte budget before passing it to the restricted helper. | Validate package metadata and load approved entries on demand through bounded reads. Decouple the installed package size from resident memory so large packages can be supported without loading them in full. |
+| PNG intake returns complete decoded buffers within the prototype image limits. | Support larger sources through bounded decode and upload, reusable textures, and tiled assets where needed. Respect decoder and GPU limits and report when a source cannot be rendered within the active budget. |
+| Authored canvas validation and desktop presentation have separate limits. | Keep authored coordinates independent of output sizing. Repeat mode shares assets and scene state across monitor outputs. Span mode maps each output to its region in a shared desktop coordinate space, with per-output rendering to avoid requiring a single oversized surface. |
+| The prototype uses fixed resource budgets and developer diagnostics. | Propose defaults from available hardware and allow user adjustment of RAM, VRAM, CPU and frame-rate budgets where measurable and enforceable. Show installed size and estimated resource use before activation, then report measured use during playback. Explain budget failures without discarding the last accepted scene. |
+
+Package validation, filesystem and network isolation, bounded per-operation work, and watchdog termination remain mandatory. User preferences apply within enforceable operating-system, decoder and GPU bounds. Package content cannot grant itself permissions or raise its own budgets. Validate large-package behavior, controlled resource exhaustion and cleanup before changing the published limits.

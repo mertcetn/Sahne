@@ -161,6 +161,8 @@ This is the first end-to-end prototype, not a general-purpose browser or a stabl
 
 - [ ] Add package import/validation, wallpaper selection, user settings, and actionable error reporting.
 - [ ] Implement multiple-monitor session ownership, caches, fullscreen policy, lock/display-off pause, and suspend/resume recovery.
+- [ ] Implement the [wallpaper capacity and resource policy](architecture.md#130-wallpaper-capacity-and-resource-policy). Validate on-demand loading of a gigabyte-scale package, larger image sources, hardware-informed defaults, user-adjustable resource budgets and resource reporting.
+- [ ] Verify repeat and panorama span modes on six 2560 × 1440 outputs, including a horizontal 15,360 × 1440 layout. Record the display setup, resource use and behavior when the selected budget is exceeded.
 - [ ] Add percentage sizing, the agreed Flexbox subset, gradients, limited borders/rounding, selectors, keyframes, and restricted events/frame callbacks from the first-product feature contract. Validate and document each addition before marking it available.
 - [ ] Test archive traversal, decompression limits, decoded asset limits, malformed compiled packages, and resource cleanup.
 - [ ] Establish equivalent WebView reference scenes and reproducible release-build benchmarks for G5.
