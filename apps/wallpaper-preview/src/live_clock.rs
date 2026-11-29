@@ -276,6 +276,9 @@ fn supervise(
             Mode::Utc => "preview-clock-utc",
         }
     };
+    if package_mode {
+        println!("Package execution worker launch requested.");
+    }
     let wallpaper_sandbox::Channel {
         mut sandbox,
         input,

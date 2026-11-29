@@ -76,6 +76,7 @@ $catalog = @(
     @{ Name = 'isolated-script-runtime-rejected'; Isolated = $true; Script = '() => { throw new Error("private-fixture-error"); }'; RuntimeReject = $true }
     @{ Name = 'isolated-script-too-many-bindings'; Isolated = $true; Targets = 33; Script = '() => {}'; Reject = 'script preparation' }
     @{ Name = 'isolated-script-missing-source'; Isolated = $true; Reject = 'validation' }
+    @{ Name = 'isolated-script-invalid-stylesheet'; Isolated = $true; Css = '#status {position:fixed}'; Script = '() => {}'; Reject = 'compilation' }
     @{ Name = 'isolated-script-scheduled'; Isolated = $true; Lifecycle = $true; Ticks = 3; Changed = 'true'; Script = '(() => { let calls = 0; return { intervalMs: 16, tickCount: 3, pause() {}, resume() {}, tick(document) { const node = document.getElementById("status"); if (calls > 0 && node.textContent !== "Tick " + calls) throw new Error("private-fixture-error"); node.textContent = "Tick " + (++calls); } }; })()' }
     @{ Name = 'isolated-lifecycle-promise-at-limit'; Isolated = $true; Lifecycle = $true; Ticks = 1; Changed = 'true'; Script = '(() => { let phase = 0; const queue = (next) => { for (let i = 0; i < 64; i++) Promise.resolve().then(() => { if (i === 63) phase = next; }); }; return { intervalMs: 16, pause() { queue(1); }, resume() { if (phase !== 1) throw new Error("private-fixture-error"); queue(2); }, tick(document) { if (phase !== 2) throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Updated"; } }; })()' }
     @{ Name = 'isolated-lifecycle-pause-promise-over-limit'; Isolated = $true; Lifecycle = $true; RejectPause = $true; Script = '({ intervalMs: 16, pause() { for (let i = 0; i < 65; i++) Promise.resolve().then(() => {}); }, resume() {}, tick() {} })' }
@@ -269,6 +270,15 @@ $results = foreach ($case in $catalog) {
     if ($case.ContainsKey('Isolated')) {
         $helperCount = [regex]::Matches($stdout, '(?m)^Package helper profile cleanup verified\.\r?$').Count
         $passed = $passed -and $helperCount -eq 1
+        $launches = [regex]::Matches($stdout, '(?m)^Package execution worker launch requested\.\r?$')
+        if ($case.ContainsKey('Reject')) {
+            $passed = $passed -and $launches.Count -eq 0
+        }
+        else {
+            $helperCleaned = $stdout.IndexOf('Package helper profile cleanup verified.', [StringComparison]::Ordinal)
+            $passed = $passed -and $launches.Count -eq 1 -and $helperCleaned -ge 0 -and
+                $launches[0].Index -gt $helperCleaned
+        }
     }
     if ($case.ContainsKey('Intake')) {
         $cleanupCount = [regex]::Matches($stdout, '(?m)^Package helper profile cleanup verified\.\r?$').Count
