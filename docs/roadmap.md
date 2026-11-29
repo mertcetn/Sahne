@@ -120,7 +120,7 @@ The content contract agrees with accepted/rejected input and visual behavior. Su
 
 ### Work
 
-- [ ] Connect script-visible DOM mutations to host transactions, revisions, acknowledgements, and controlled rejection.
+- [x] Connect script-visible DOM mutations to host transactions, revisions, acknowledgements, and controlled rejection in the [isolated package path](m4-scene-transactions.md#isolated-script-package-preview).
 - [x] Implement [bounded host-side flat-scene transactions](m4-scene-transactions.md) and test atomic rollback, revision checks and typed acknowledgements.
 - [x] Carry scene batches, revision acknowledgements and terminal rejection over the [fixed AppContainer transport fixture](m4-scene-transactions.md#wire-format-and-windows-fixture).
 - [x] Verify a [fixed JavaScript clock text change](m4-scene-transactions.md#fixed-javascript-clock-update) through AppContainer IPC and host acknowledgement.
