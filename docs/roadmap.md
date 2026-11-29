@@ -128,9 +128,10 @@ The content contract agrees with accepted/rejected input and visual behavior. Su
 - [x] Add [bounded monotonic timer scheduling](m4-timers.md) with pause/resume and no replay backlog.
 - [x] Verify a [host-driven clock tick after timer resume](m4-timers.md#host-driven-clock-tick-over-ipc) through AppContainer scene acknowledgement.
 - [x] Verify [three acknowledged UTC ticks in the same AppContainer session](m4-timers.md#sequential-clock-updates-in-one-worker-session), with one outstanding update and terminal rollback.
-- [ ] Connect script timer registration and lifecycle callbacks to the worker and integrate the adapter with the production script-visible DOM.
+- [x] Connect [script timer registration, cancellation and lifecycle callbacks](m4-timers.md#live-trusted-package-lifecycle-preview) to the worker and the bounded script-visible DOM used by the isolated preview.
+- [ ] Verify the timer and DOM adapter on the content path intended for G2 acceptance.
 - [x] Verify [live trusted package ticks through Windows lock and sleep](m4-timers.md#live-trusted-package-lifecycle-preview) in the preview window.
-- [ ] Enforce callback and Promise/microtask budgets, bounded host callbacks, and bounded diagnostic output.
+- [x] Enforce [callback and Promise job limits, bounded DOM operations and fixed diagnostics](m4-scene-transactions.md#callback-deadlines-and-diagnostics) on the isolated preview path.
 - [x] Verify [DOM, Promise and scene edit boundaries](m4-scene-transactions.md#integrated-script-preview-regression) on the trusted package path.
 - [x] Verify [immutable accepted snapshots and suppression of unchanged clock content](m4-scene-transactions.md#content-snapshots-for-presentation).
 - [x] Add the [host-driven UTC clock renderer path](m4-clock-preview.md) and deterministic rollover mode with CPU checks.
