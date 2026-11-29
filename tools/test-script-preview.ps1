@@ -62,6 +62,7 @@ $cases = @(
     @{ Name = 'intake-custom-font-family'; Intake = $true; Script = '() => {}'; Css = '#status {font-family:Fixture}'; Reject = 'compilation' }
     @{ Name = 'intake-image'; Intake = $true; Image = 'valid' }
     @{ Name = 'intake-invalid-image'; Intake = $true; Image = 'invalid'; Reject = 'compilation' }
+    @{ Name = 'intake-missing-image'; Intake = $true; Image = 'missing'; Reject = 'compilation' }
     @{ Name = 'intake-html-over-limit'; Intake = $true; Script = '() => {}'; HtmlBytes = (1024 * 1024) + 1; Reject = 'compilation' }
     @{ Name = 'intake-html-at-limit'; Intake = $true; Script = '() => {}'; HtmlBytes = 1024 * 1024 }
     @{ Name = 'isolated-script-changed'; Isolated = $true; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
@@ -154,6 +155,7 @@ $results = foreach ($case in $cases) {
     if ($case.ContainsKey('Image')) {
         $example = Join-Path $repo 'examples/static-image'
         foreach ($file in @('manifest.json', 'index.html', 'style.css', 'checker.png')) {
+            if ($file -eq 'checker.png' -and $case.Image -eq 'missing') { continue }
             Copy-Item -LiteralPath (Join-Path $example $file) -Destination $inputFolder
         }
         if ($case.Image -eq 'invalid') {
