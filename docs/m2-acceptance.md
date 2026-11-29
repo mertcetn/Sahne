@@ -64,6 +64,19 @@ New runs of `tools/test-script-preview.ps1` record the checkout revision, workin
 
 See [Windows AppContainer intake check](m3-manifest.md#windows-appcontainer-intake-check), [integrated script regression](m4-scene-transactions.md#integrated-script-preview-regression), and [live trusted package lifecycle](m4-timers.md#live-trusted-package-lifecycle-preview).
 
+### Candidate package scope for integrated G2
+
+Evaluate native flat directory packages collected through the existing Windows directory intake. The candidate includes the versioned manifest, the flat HTML/CSS subset, referenced RGBA8 PNGs and source-only JavaScript using the bounded DOM, timers and lifecycle callbacks. Archives, package-defined fonts, video and imported formats require a separate acceptance decision. Arbitrary packages remain disabled until the integrated gate passes.
+
+Both isolated package stages and the fixed probes use the shared Windows launcher. It verifies the expected AppContainer SID, zero capabilities and membership in the configured Job before resuming the child. This establishes the common launch policy. Fixed direct filesystem, registry, process and network observations still apply only to the objects and operations exercised by those probes.
+
+| Evidence needed to close the candidate scope | Existing baseline | Open verification |
+| --- | --- | --- |
+| Package and resource boundary | Restricted preparation, independent host validation, and source and resource limit regressions | Verify that every candidate input passes through restricted preparation and that failures prevent execution worker startup. |
+| Worker failure containment | Integrated deadline, worker exit, heap and stack limits, stale and truncated responses, unsolicited response burst, and blocked program write | Verify oversized responses in a real package session, distinguish abrupt process failure from normal EOF, and record stop and I/O completion timing against the G2 threshold. |
+| Isolation and cleanup | Shared launch policy, fixed direct OS checks, integrated normal cleanup and restart recovery after abrupt host exit | Audit profile registry and hive cleanup. Review allowed reads and broker reachability for both package stages. |
+| Script dependency review | Recorded QuickJS-NG snapshot, exposed feature review and advisory check | Refresh advisories and resolve or record the remaining source and maintenance risks before enabling arbitrary source. |
+
 On November 29, 2026, the Windows default AppContainer probe suite passed all 50 fixed cases and verified profile cleanup for all 56 launches. The separate headless package suite passed all 94 cases. Both runs reused the local release binaries. The fixed-probe results cover the fixture entry point. The remaining integrated G2 cases still require evidence from the package entry point. Local reports: `target/sandbox-validation/234d04b3faa34872a85ca8cfe6fef23f/summary.json` and `target/script-preview-validation/dfab289667bb49c291c5691b9400a6c4/summary.json`.
 
 The [M4 advisory refresh](m2-js-dependencies.md#m4-advisory-refresh) checked all 243 locked crates.io versions and the embedded engine's upstream advisories. It confirmed the existing renderer findings and the need to retain the G2 decision until the remaining source and isolation work is complete.
