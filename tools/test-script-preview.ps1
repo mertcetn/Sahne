@@ -70,6 +70,8 @@ $cases = @(
     @{ Name = 'intake-html-at-limit'; Intake = $true; Script = '() => {}'; HtmlBytes = 1024 * 1024 }
     @{ Name = 'intake-css-total-at-limit'; Intake = $true; Script = '() => {}'; CssTotalBytes = 1024 * 1024 }
     @{ Name = 'intake-css-total-over-limit'; Intake = $true; Script = '() => {}'; CssTotalBytes = (1024 * 1024) + 1; Reject = 'compilation' }
+    @{ Name = 'intake-stylesheet-count-at-limit'; Intake = $true; Script = '() => {}'; StylesheetCount = 16 }
+    @{ Name = 'intake-stylesheet-count-over-limit'; Intake = $true; Script = '() => {}'; StylesheetCount = 17; Reject = 'compilation' }
     @{ Name = 'isolated-script-changed'; Isolated = $true; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
     @{ Name = 'isolated-script-no-module-loader'; Isolated = $true; ModuleSource = 'export const value = 1;'; Script = '(document) => import("./fixture-module.js").then(() => { throw new Error("private-fixture-error"); }, () => { document.getElementById("status").textContent = "Updated"; })' }
     @{ Name = 'isolated-script-source-at-limit'; Isolated = $true; ScriptBytes = 32 * 1024; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
@@ -154,6 +156,11 @@ $results = foreach ($case in $cases) {
         $firstBytes = 512 * 1024
         [IO.File]::WriteAllText((Join-Path $inputFolder 'first.css'), $rule + (' ' * ($firstBytes - $rule.Length)))
         [IO.File]::WriteAllText((Join-Path $inputFolder 'second.css'), ' ' * ($case.CssTotalBytes - $firstBytes))
+    }
+    if ($case.ContainsKey('StylesheetCount')) {
+        $links = '<link rel="stylesheet" href="style.css">' * $case.StylesheetCount
+        [IO.File]::WriteAllText((Join-Path $inputFolder 'index.html'), $links + '<span id="status">Ready</span>')
+        [IO.File]::WriteAllText((Join-Path $inputFolder 'style.css'), '#status {width:400px;height:24px}')
     }
     if ($case.ContainsKey('Font')) {
         Copy-Item -LiteralPath (Join-Path $repo 'assets/fonts/NotoSans.ttf') -Destination (Join-Path $inputFolder 'fixture.ttf')

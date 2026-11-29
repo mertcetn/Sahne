@@ -72,6 +72,8 @@ The Windows regression also checks the compiler's 1 MiB HTML source limit throug
 
 The stylesheet regression checks the 1 MiB aggregate budget with two referenced files. At exactly 1 MiB, the helper compiled the package and the host independently validated the flat scene. Adding one byte to the second stylesheet triggered compilation rejection. Both cases verified AppContainer helper profile cleanup. Local report: `target/script-preview-validation/efbde00a3fce47f99ec1afacb61ee2da/summary.json`.
 
+The stylesheet count regression references the same small file repeatedly and stays below the aggregate byte budget. The helper accepted 16 references and the host independently validated the scene. The helper rejected 17 references and both cases verified profile cleanup. Local report: `target/script-preview-validation/35a48a810b3649be944a247a02e5f14f/summary.json`.
+
 ### Windows sandboxed package preview
 
 ```powershell
