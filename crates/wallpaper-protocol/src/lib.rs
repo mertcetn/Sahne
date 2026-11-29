@@ -98,6 +98,7 @@ pub enum Body {
         handle: u8,
     },
     LiveTimerReady(Vec<LiveTimerRegistration>),
+    CancelPendingTimers(Vec<u8>),
     PackageTimer {
         delay_ms: u32,
         ticks: u8,
@@ -210,6 +211,11 @@ pub fn write_frame(writer: &mut impl Write, message: &Message) -> Result<()> {
                 data.push(timer.handle);
                 data.extend_from_slice(&timer.delay_ms.to_le_bytes());
             }
+        }
+        Body::CancelPendingTimers(handles) => {
+            check_pending_timer_handles(handles)?;
+            data.extend_from_slice(&[24, handles.len() as u8]);
+            data.extend_from_slice(handles);
         }
         Body::PackageTimer { delay_ms, ticks } => {
             check_package_timer(*delay_ms, *ticks)?;
@@ -350,6 +356,17 @@ pub fn read_frame(reader: &mut impl Read) -> Result<Option<Message>> {
             check_live_timer_registrations(&timers)?;
             Body::LiveTimerReady(timers)
         }
+        24 => {
+            let [count] = data.array()?;
+            check_live_timer_count(usize::from(count))?;
+            let mut handles = Vec::with_capacity(usize::from(count));
+            for _ in 0..count {
+                let [handle] = data.array()?;
+                handles.push(handle);
+            }
+            check_pending_timer_handles(&handles)?;
+            Body::CancelPendingTimers(handles)
+        }
         21 => {
             let [ticks] = data.array()?;
             let delay_ms = u32::from_le_bytes(data.array()?);
@@ -422,6 +439,19 @@ fn check_live_timer_registrations(timers: &[LiveTimerRegistration]) -> Result<()
         }
         check_package_timer(timer.delay_ms, 1)?;
         previous = timer.handle;
+    }
+    Ok(())
+}
+
+fn check_pending_timer_handles(handles: &[u8]) -> Result<()> {
+    check_live_timer_count(handles.len())?;
+    for &handle in handles {
+        check_live_timer_handle(handle)?;
+    }
+    if handles.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err(Error::Invalid(
+            "live timer handles are not strictly increasing",
+        ));
     }
     Ok(())
 }
@@ -515,6 +545,7 @@ mod tests {
             sample(Body::ProbeResult { denied: u32::MAX }),
             sample(Body::PackageTick),
             sample(Body::LiveTimerTick { handle: 64 }),
+            sample(Body::CancelPendingTimers((1..=64).collect())),
             sample(Body::LiveTimerReady(vec![
                 LiveTimerRegistration {
                     handle: 2,
@@ -540,6 +571,27 @@ mod tests {
         }
         assert!(read_frame(&mut stream).unwrap().is_none());
     }
+    #[test]
+    fn pending_timer_cancel_rejects_noncanonical_handles() {
+        for handles in [
+            vec![],
+            vec![1, 1],
+            vec![2, 1],
+            vec![0],
+            vec![65],
+            vec![1; 65],
+        ] {
+            assert!(
+                write_frame(&mut Vec::new(), &sample(Body::CancelPendingTimers(handles))).is_err()
+            );
+        }
+        for (offset, value) in [(31, 0), (31, 65), (32, 0), (33, 1), (33, 65)] {
+            let mut wire = encoded(&sample(Body::CancelPendingTimers(vec![1, 2])));
+            wire[offset] = value;
+            assert!(read_frame(&mut Cursor::new(wire)).is_err());
+        }
+    }
+
     #[test]
     fn live_timer_frames_reject_out_of_range_handles_and_delays() {
         for handle in [0, 65] {

@@ -664,6 +664,8 @@ The Windows developer probe now runs one callback from a trusted flat package us
 
 ## 79. M4 script timer registration probe
 
+The private worker protocol defines a pending timer cancellation frame. Tag 24 carries a one-byte count followed by 1 to 64 strictly increasing timer handles in the range 1 to 64. The codec validates the same bounds on read and write. The live package exchange still needs to validate pending handles against the session's queue before accepting the associated scene batch.
+
 An AppContainer test fixture registers and cancels JavaScript callbacks through native functions backed by the existing monotonic timer queue. The fixture drives controlled instants and checks one-shot dispatch and resume without interval replay. Production timer ownership and cross-process dispatch remain open. See [Script timer registration probe](m4-timers.md#script-timer-registration-probe).
 
 ## 80. M4 worker interval registration over IPC
