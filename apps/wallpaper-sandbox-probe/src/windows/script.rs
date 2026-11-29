@@ -47,6 +47,7 @@ struct LiveIntervalControl {
     in_tick: Cell<bool>,
     cancelled: Cell<bool>,
     one_shot: Cell<bool>,
+    handle: Cell<u32>,
 }
 
 fn load_live_package<'js>(
@@ -71,11 +72,14 @@ fn load_live_package<'js>(
                 if let Some(delay) = delay
                     && setup_open.get()
                     && registration.is_none()
+                    && (control.handle.get() as usize) < wallpaper_scene::timer::MAX_TIMERS
                 {
                     let ctx = callback.ctx().clone();
                     *registration = Some((delay, Persistent::save(&ctx, callback)));
                     control.one_shot.set(one_shot);
-                    Ok(1)
+                    let handle = control.handle.get() + 1;
+                    control.handle.set(handle);
+                    Ok(handle)
                 } else {
                     Err(Error::new_from_js_message(
                         "interval",
@@ -87,11 +91,34 @@ fn load_live_package<'js>(
         )?;
         globals.set(name, register)?;
     }
+    let clear_timeout = {
+        let registration = Rc::clone(&registration);
+        let setup_open = Rc::clone(&setup_open);
+        let control = Rc::clone(control);
+        Function::new(
+            ctx.clone(),
+            move |handle: Value<'js>| -> rquickjs::Result<()> {
+                if setup_open.get()
+                    && control.one_shot.get()
+                    && handle.as_number() == Some(f64::from(control.handle.get()))
+                    && registration.borrow_mut().take().is_some()
+                {
+                    return Ok(());
+                }
+                Err(Error::new_from_js_message(
+                    "timeout",
+                    "cancellation",
+                    "Expected the active timeout handle during setup",
+                ))
+            },
+        )?
+    };
+    globals.set("clearTimeout", clear_timeout)?;
     let clear_control = Rc::clone(control);
     let clear = Function::new(
         ctx.clone(),
         move |handle: Value<'js>| -> rquickjs::Result<()> {
-            if handle.as_number() != Some(1.0)
+            if handle.as_number() != Some(f64::from(clear_control.handle.get()))
                 || !clear_control.in_tick.get()
                 || clear_control.cancelled.get()
                 || clear_control.one_shot.get()
@@ -112,6 +139,7 @@ fn load_live_package<'js>(
     let interval = registration.borrow_mut().take();
     globals.remove("setInterval")?;
     globals.remove("setTimeout")?;
+    globals.remove("clearTimeout")?;
     let callbacks = callbacks?;
     if interval.is_none() || control.one_shot.get() {
         globals.remove("clearInterval")?;
