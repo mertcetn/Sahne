@@ -40,51 +40,59 @@ fn valid_package_delay(milliseconds: f64) -> bool {
             .contains(&milliseconds)
 }
 
-type RegisteredInterval = (f64, Persistent<Function<'static>>);
+struct RegisteredTimer {
+    delay_ms: u32,
+    callback: Persistent<Function<'static>>,
+    one_shot: bool,
+}
 
 #[derive(Default)]
 struct LiveIntervalControl {
-    in_tick: Cell<bool>,
+    active_interval: Cell<Option<u8>>,
     cancelled: Cell<bool>,
-    one_shot: Cell<bool>,
-    handle: Cell<u32>,
 }
 
 fn load_live_package<'js>(
     ctx: &Ctx<'js>,
     source: &str,
     control: &Rc<LiveIntervalControl>,
-) -> rquickjs::Result<(Object<'js>, Option<RegisteredInterval>)> {
-    let registration = Rc::new(RefCell::new(None));
+) -> rquickjs::Result<(Object<'js>, BTreeMap<u8, RegisteredTimer>)> {
+    let registration = Rc::new(RefCell::new(BTreeMap::<u8, RegisteredTimer>::new()));
+    let next_handle = Rc::new(Cell::new(1u8));
     let setup_open = Rc::new(Cell::new(true));
     let globals = ctx.globals();
     for (name, one_shot) in [("setInterval", false), ("setTimeout", true)] {
         let registration = Rc::clone(&registration);
         let setup_open = Rc::clone(&setup_open);
-        let control = Rc::clone(control);
+        let next_handle = Rc::clone(&next_handle);
         let register = Function::new(
             ctx.clone(),
-            move |callback: Function<'js>, delay: Value<'js>| -> rquickjs::Result<u32> {
+            move |callback: Function<'js>, delay: Value<'js>| -> rquickjs::Result<u8> {
                 let mut registration = registration.borrow_mut();
                 let delay = delay
                     .as_number()
                     .filter(|value| valid_package_delay(*value));
                 if let Some(delay) = delay
                     && setup_open.get()
-                    && registration.is_none()
-                    && (control.handle.get() as usize) < wallpaper_scene::timer::MAX_TIMERS
+                    && usize::from(next_handle.get()) <= wallpaper_scene::timer::MAX_TIMERS
                 {
                     let ctx = callback.ctx().clone();
-                    *registration = Some((delay, Persistent::save(&ctx, callback)));
-                    control.one_shot.set(one_shot);
-                    let handle = control.handle.get() + 1;
-                    control.handle.set(handle);
+                    let handle = next_handle.get();
+                    registration.insert(
+                        handle,
+                        RegisteredTimer {
+                            delay_ms: delay as u32,
+                            callback: Persistent::save(&ctx, callback),
+                            one_shot,
+                        },
+                    );
+                    next_handle.set(handle + 1);
                     Ok(handle)
                 } else {
                     Err(Error::new_from_js_message(
                         "interval",
                         "registration",
-                        "Expected one bounded timer during package setup",
+                        "Expected a bounded timer registration during package setup",
                     ))
                 }
             },
@@ -94,16 +102,20 @@ fn load_live_package<'js>(
     let clear_timeout = {
         let registration = Rc::clone(&registration);
         let setup_open = Rc::clone(&setup_open);
-        let control = Rc::clone(control);
         Function::new(
             ctx.clone(),
             move |handle: Value<'js>| -> rquickjs::Result<()> {
                 if setup_open.get()
-                    && control.one_shot.get()
-                    && handle.as_number() == Some(f64::from(control.handle.get()))
-                    && registration.borrow_mut().take().is_some()
+                    && let Some(number) = handle.as_number()
                 {
-                    return Ok(());
+                    let id = number as u8;
+                    let mut registration = registration.borrow_mut();
+                    if f64::from(id) == number
+                        && registration.get(&id).is_some_and(|timer| timer.one_shot)
+                    {
+                        registration.remove(&id);
+                        return Ok(());
+                    }
                 }
                 Err(Error::new_from_js_message(
                     "timeout",
@@ -118,10 +130,9 @@ fn load_live_package<'js>(
     let clear = Function::new(
         ctx.clone(),
         move |handle: Value<'js>| -> rquickjs::Result<()> {
-            if handle.as_number() != Some(f64::from(clear_control.handle.get()))
-                || !clear_control.in_tick.get()
+            if clear_control.active_interval.get().is_none()
+                || handle.as_number() != clear_control.active_interval.get().map(f64::from)
                 || clear_control.cancelled.get()
-                || clear_control.one_shot.get()
             {
                 return Err(Error::new_from_js_message(
                     "interval",
@@ -136,15 +147,15 @@ fn load_live_package<'js>(
     globals.set("clearInterval", clear)?;
     let callbacks = ctx.eval(source);
     setup_open.set(false);
-    let interval = registration.borrow_mut().take();
+    let timers = std::mem::take(&mut *registration.borrow_mut());
     globals.remove("setInterval")?;
     globals.remove("setTimeout")?;
     globals.remove("clearTimeout")?;
     let callbacks = callbacks?;
-    if interval.is_none() || control.one_shot.get() {
+    if timers.values().all(|timer| timer.one_shot) {
         globals.remove("clearInterval")?;
     }
-    Ok((callbacks, interval))
+    Ok((callbacks, timers))
 }
 
 pub fn run(case: &str) -> Result<()> {
@@ -270,7 +281,7 @@ impl RegisteredClock {
             let callbacks: Object = setup.call((register, clear, clock))?;
             Ok((
                 Persistent::save(&ctx, adapter),
-                CallbackFunctions::capture(&ctx, &callbacks, None)?,
+                CallbackFunctions::capture(&ctx, &callbacks, false)?,
             ))
         })?;
         check_callback_budget(&runtime, &interrupted)?;
@@ -286,6 +297,7 @@ impl RegisteredClock {
                     adapter,
                     functions,
                     interval: None,
+                    timers: BTreeMap::new(),
                     context,
                     runtime,
                 },
@@ -317,6 +329,7 @@ pub struct RetainedCallbacks {
     adapter: Persistent<Function<'static>>,
     functions: CallbackFunctions,
     interval: Option<Rc<LiveIntervalControl>>,
+    timers: BTreeMap<u8, RegisteredTimer>,
     context: Context,
     runtime: Runtime,
 }
@@ -324,21 +337,22 @@ pub struct RetainedCallbacks {
 struct CallbackFunctions {
     pause: Persistent<Function<'static>>,
     resume: Persistent<Function<'static>>,
-    tick: Persistent<Function<'static>>,
+    tick: Option<Persistent<Function<'static>>>,
 }
 
 impl CallbackFunctions {
     fn capture<'js>(
         ctx: &Ctx<'js>,
         callbacks: &Object<'js>,
-        registered_tick: Option<Persistent<Function<'static>>>,
+        registered: bool,
     ) -> rquickjs::Result<Self> {
         Ok(Self {
             pause: Persistent::save(ctx, callbacks.get::<_, Function>("pause")?),
             resume: Persistent::save(ctx, callbacks.get::<_, Function>("resume")?),
-            tick: match registered_tick {
-                Some(tick) => tick,
-                None => Persistent::save(ctx, callbacks.get::<_, Function>("tick")?),
+            tick: if registered {
+                None
+            } else {
+                Some(Persistent::save(ctx, callbacks.get::<_, Function>("tick")?))
             },
         })
     }
@@ -374,13 +388,13 @@ impl RetainedCallbacks {
         let context = Context::custom::<(intrinsic::Eval, intrinsic::Promise)>(&runtime)?;
         let rejected = track_rejections(&runtime);
         let control = live.then(|| Rc::new(LiveIntervalControl::default()));
-        let (adapter, functions, (delay, ticks), registered) = context
+        let (adapter, functions, (delay, ticks), timers) = context
             .with(|ctx| -> rquickjs::Result<_> {
                 let adapter = load_scene_adapter(&ctx)?;
                 let (callbacks, registration) = if let Some(control) = &control {
                     load_live_package(&ctx, source, control)?
                 } else {
-                    (ctx.eval(source)?, None)
+                    (ctx.eval(source)?, BTreeMap::new())
                 };
                 let (mut delay, ticks) = if read_interval {
                     (
@@ -390,8 +404,7 @@ impl RetainedCallbacks {
                 } else {
                     (None, None)
                 };
-                let registered = registration.is_some();
-                let registered_tick = if let Some((interval, tick)) = registration {
+                if let Some(timer) = registration.values().next() {
                     if delay.is_some() || !callbacks.get::<_, Value>("tick")?.is_undefined() {
                         return Err(Error::new_from_js_message(
                             "interval",
@@ -399,17 +412,15 @@ impl RetainedCallbacks {
                             "Use one timer registration or intervalMs and tick",
                         ));
                     }
-                    delay = Some(interval);
-                    Some(tick)
-                } else {
-                    None
-                };
-                let functions = CallbackFunctions::capture(&ctx, &callbacks, registered_tick)?;
+                    delay = Some(f64::from(timer.delay_ms));
+                }
+                let functions =
+                    CallbackFunctions::capture(&ctx, &callbacks, !registration.is_empty())?;
                 Ok((
                     Persistent::save(&ctx, adapter),
                     functions,
                     (delay, ticks),
-                    registered,
+                    registration,
                 ))
             })
             .map_err(|_| "Expected an object with pause, resume and tick callbacks")?;
@@ -439,7 +450,8 @@ impl RetainedCallbacks {
             Self {
                 adapter,
                 functions,
-                interval: control.filter(|_| registered),
+                interval: control.filter(|_| !timers.is_empty()),
+                timers,
                 context,
                 runtime,
             },
@@ -448,33 +460,73 @@ impl RetainedCallbacks {
     }
 
     pub fn edits(&self, bindings: &[Binding], display_time: &str) -> Result<Vec<Edit>> {
-        if let Some(interval) = &self.interval {
-            interval.in_tick.set(true);
-        }
-        let result = self.run_tick(bindings, display_time);
-        if let Some(interval) = &self.interval {
-            interval.in_tick.set(false);
-        }
+        let callback = self
+            .functions
+            .tick
+            .as_ref()
+            .ok_or("Missing package tick callback")?;
+        self.run_tick(callback, bindings, display_time)
+    }
+
+    pub fn live_timer_edits(
+        &self,
+        handle: u8,
+        bindings: &[Binding],
+        display_time: &str,
+    ) -> Result<Vec<Edit>> {
+        let Some(interval) = &self.interval else {
+            if handle != 1 {
+                return Err("Unexpected package timer handle".into());
+            }
+            return self.edits(bindings, display_time);
+        };
+        let timer = self
+            .timers
+            .get(&handle)
+            .ok_or("Unknown package timer handle")?;
+        interval.cancelled.set(false);
+        interval
+            .active_interval
+            .set((!timer.one_shot).then_some(handle));
+        let result = self.run_tick(&timer.callback, bindings, display_time);
+        interval.active_interval.set(None);
         result
     }
 
-    pub fn timer_finishes_after_tick(&self) -> bool {
-        self.interval
+    pub fn retire_timer(&mut self, handle: u8) -> bool {
+        if self
+            .interval
             .as_ref()
-            .is_some_and(|interval| interval.cancelled.get() || interval.one_shot.get())
+            .is_some_and(|control| control.cancelled.get())
+            || self.timers.get(&handle).is_some_and(|timer| timer.one_shot)
+        {
+            self.timers.remove(&handle);
+            return true;
+        }
+        false
     }
 
-    pub fn live_timer_handle(&self) -> u8 {
-        self.interval
-            .as_ref()
-            .map_or(1, |timer| timer.handle.get() as u8)
+    pub fn registered_timers(
+        &self,
+    ) -> impl Iterator<Item = wallpaper_protocol::LiveTimerRegistration> + '_ {
+        self.timers.iter().map(
+            |(&handle, timer)| wallpaper_protocol::LiveTimerRegistration {
+                handle,
+                delay_ms: timer.delay_ms,
+            },
+        )
     }
 
-    fn run_tick(&self, bindings: &[Binding], display_time: &str) -> Result<Vec<Edit>> {
+    fn run_tick(
+        &self,
+        callback: &Persistent<Function<'static>>,
+        bindings: &[Binding],
+        display_time: &str,
+    ) -> Result<Vec<Edit>> {
         let interrupted = arm_deadline(&self.runtime);
         let rejected = track_rejections(&self.runtime);
         let staged = self.context.with(|ctx| {
-            let callback = self.functions.tick.clone().restore(&ctx)?;
+            let callback = callback.clone().restore(&ctx)?;
             let adapter = self.adapter.clone().restore(&ctx)?;
             stage_scene_callback(&ctx, adapter, bindings, callback, display_time)
         })?;

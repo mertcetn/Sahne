@@ -655,7 +655,7 @@ pub fn worker(
             None,
         )
     };
-    let (local_callbacks, package_ticks) = if matches!(
+    let (mut local_callbacks, package_ticks) = if matches!(
         mode,
         Mode::LocalLifecycle | Mode::PreviewLifecycle
     ) || mode.is_live_package()
@@ -674,10 +674,14 @@ pub fn worker(
         )?;
         if let Some(timer) = &timer {
             let ready = if mode.is_live_package() {
-                Body::LiveTimerReady(vec![wallpaper_protocol::LiveTimerRegistration {
-                    handle: callbacks.live_timer_handle(),
-                    delay_ms: timer.delay_ms,
-                }])
+                let mut registrations: Vec<_> = callbacks.registered_timers().collect();
+                if registrations.is_empty() {
+                    registrations.push(wallpaper_protocol::LiveTimerRegistration {
+                        handle: 1,
+                        delay_ms: timer.delay_ms,
+                    });
+                }
+                Body::LiveTimerReady(registrations)
             } else {
                 Body::PackageTimer {
                     delay_ms: timer.delay_ms,
@@ -722,6 +726,7 @@ pub fn worker(
     let mut package_lifecycle_sequence = 4;
     let mut acknowledged_fixture_batch = None;
     while mode == Mode::Utc || mode.is_live_package() || sequence <= updates {
+        let mut timer_handle = None;
         if package_ticks.is_some() {
             loop {
                 let request = read_frame(input)?.ok_or(MissingFrame("package tick"))?;
@@ -761,18 +766,18 @@ pub fn worker(
                             .ok_or("Package tick sequence exhausted")?,
                         sequence - 1,
                     )?;
-                    let expected_tick = if mode.is_live_package() {
-                        Body::LiveTimerTick {
-                            handle: local_callbacks
-                                .as_ref()
-                                .ok_or("Missing package callbacks")?
-                                .live_timer_handle(),
-                        }
-                    } else {
-                        Body::PackageTick
-                    };
-                    if request.body != expected_tick || package_paused {
+                    if package_paused {
                         return Err("Expected host package tick".into());
+                    }
+                    if mode.is_live_package() {
+                        let Body::LiveTimerTick { handle } = request.body else {
+                            return Err("Expected host live timer tick".into());
+                        };
+                        timer_handle = Some(handle);
+                    } else {
+                        if request.body != Body::PackageTick {
+                            return Err("Expected host package tick".into());
+                        }
                     }
                     break;
                 }
@@ -921,7 +926,10 @@ pub fn worker(
                 session,
                 sequence,
                 sequence - 1,
-                callbacks.edits(&bindings, &display_time),
+                match timer_handle {
+                    Some(handle) => callbacks.live_timer_edits(handle, &bindings, &display_time),
+                    None => callbacks.edits(&bindings, &display_time),
+                },
             )?
         } else if mode != Mode::Typed {
             script_result(
@@ -934,10 +942,11 @@ pub fn worker(
         } else {
             vec![text(&display_time)]
         };
-        let cancelled = mode.is_live_package()
-            && local_callbacks
-                .as_ref()
-                .is_some_and(script::RetainedCallbacks::timer_finishes_after_tick);
+        let cancelled = timer_handle.is_some_and(|handle| {
+            local_callbacks
+                .as_mut()
+                .is_some_and(|callbacks| callbacks.retire_timer(handle))
+        });
         if cancelled {
             send(
                 output,
@@ -950,7 +959,11 @@ pub fn worker(
         if ack != update_message(session, sequence, Body::SceneAck { revision: sequence }) {
             return Err("Worker did not receive the expected scene acknowledgement".into());
         }
-        if cancelled {
+        if cancelled
+            && local_callbacks
+                .as_ref()
+                .is_some_and(|callbacks| callbacks.registered_timers().next().is_none())
+        {
             return Ok(());
         }
         if mode == Mode::LiveLifecycleStale && sequence == 1 {
