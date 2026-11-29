@@ -2,7 +2,7 @@
 use super::*;
 use script_package::Lifecycle;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{Read, Write},
     sync::{
@@ -18,7 +18,7 @@ use wallpaper_protocol::{
 };
 use wallpaper_scene::{
     Color, Content,
-    timer::Timers,
+    timer::{TimerId, Timers},
     transaction::{Edit, HostScene, Snapshot},
 };
 
@@ -659,21 +659,51 @@ pub fn check(mode: Mode) -> Result<()> {
     Err("Live worker clock check timed out".into())
 }
 
+struct PackageTimerQueue {
+    timers: Timers,
+    pending: BTreeMap<TimerId, (Body, Duration)>,
+}
+
+impl PackageTimerQueue {
+    fn new(now: Instant) -> Self {
+        Self {
+            timers: Timers::new(now),
+            pending: BTreeMap::new(),
+        }
+    }
+
+    fn arm(&mut self, now: Instant, tick: (Body, Duration)) -> WorkerResult<()> {
+        let id = self
+            .timers
+            .schedule(now, tick.1, false)
+            .map_err(|_| "Could not arm package timer")?;
+        self.pending.insert(id, tick);
+        Ok(())
+    }
+
+    fn resume(&mut self, now: Instant) -> WorkerResult<()> {
+        let previous = std::mem::take(&mut self.pending);
+        for (id, tick) in previous {
+            self.timers.cancel(id);
+            self.arm(now, tick)?;
+        }
+        Ok(())
+    }
+}
+
 fn wait_package_tick(
     input: &mut File,
     output: &mut File,
     tick: Message,
-    delay: Duration,
     state: &ChannelState,
-    timers: &mut Timers,
+    queue: &mut PackageTimerQueue,
     mut lifecycle: Option<&mut (bool, u64)>,
-) -> WorkerResult<()> {
-    let now = Instant::now();
-    let mut timer = timers
-        .schedule(now, delay, false)
-        .map_err(|_| "Could not arm package timer")?;
+) -> WorkerResult<(Body, Duration)> {
     if lifecycle.is_some() {
-        let wake = timers.next_wake().ok_or("Missing package wake deadline")?;
+        let wake = queue
+            .timers
+            .next_wake()
+            .ok_or("Missing package wake deadline")?;
         state
             .signal
             .send(Signal::Deadline(Some(wake + RESPONSE_LIMIT)))?;
@@ -705,7 +735,8 @@ fn wait_package_tick(
                 {
                     return Err("Package lifecycle callback rejected".into());
                 }
-                timers
+                queue
+                    .timers
                     .set_paused(Instant::now(), desired)
                     .map_err(|_| "Could not update package timer lifecycle")?;
                 *paused = desired;
@@ -722,11 +753,11 @@ fn wait_package_tick(
                     state.signal.send(Signal::Deadline(None))?;
                 } else {
                     // Resume starts a fresh delay and discards the old due time.
-                    timers.cancel(timer);
-                    timer = timers
-                        .schedule(Instant::now(), delay, false)
-                        .map_err(|_| "Could not re-arm package timer after resume")?;
-                    let wake = timers.next_wake().ok_or("Missing package wake deadline")?;
+                    queue.resume(Instant::now())?;
+                    let wake = queue
+                        .timers
+                        .next_wake()
+                        .ok_or("Missing package wake deadline")?;
                     state
                         .signal
                         .send(Signal::Deadline(Some(wake + RESPONSE_LIMIT)))?;
@@ -740,16 +771,28 @@ fn wait_package_tick(
             }
         }
         let now = Instant::now();
-        if let Some(due) = timers
+        if let Some(due) = queue
+            .timers
             .take_due(now)
             .map_err(|_| "Could not dispatch package timer")?
         {
-            if due != timer {
-                return Err("Unexpected timer due in package exchange".into());
-            }
-            return send(input, tick);
+            let registration = queue
+                .pending
+                .remove(&due)
+                .ok_or("Missing due package timer")?;
+            send(
+                input,
+                Message {
+                    body: registration.0.clone(),
+                    ..tick
+                },
+            )?;
+            return Ok(registration);
         }
-        let wake = timers.next_wake().ok_or("Missing package wake deadline")?;
+        let wake = queue
+            .timers
+            .next_wake()
+            .ok_or("Missing package wake deadline")?;
         thread::park_timeout(wake.saturating_duration_since(now));
     }
 }
@@ -818,26 +861,32 @@ fn exchange_package(
     send(&mut input, frame(session, 2, 0, program))?;
     state.program_write.store(WRITE_COMPLETE, Ordering::Release);
     let live = lifecycle.handles_live_events();
-    let (delay, ticks, tick) = if lifecycle != Lifecycle::OneShot {
+    let (registrations, ticks) = if lifecycle != Lifecycle::OneShot {
         let ready = read_frame(&mut output)?.ok_or("Missing package lifecycle readiness")?;
         ready.check_context(session, 3, 0)?;
         let timing = match ready.body {
-            Body::LifecycleReady if lifecycle == Lifecycle::Check => (None, 1, Body::PackageTick),
+            Body::LifecycleReady if lifecycle == Lifecycle::Check => (Vec::new(), 1),
             Body::PackageTimer { delay_ms, ticks } if !live => (
-                Some(Duration::from_millis(u64::from(delay_ms))),
+                vec![(
+                    Body::PackageTick,
+                    Duration::from_millis(u64::from(delay_ms)),
+                )],
                 u64::from(ticks),
-                Body::PackageTick,
             ),
-            Body::LiveTimerReady(timers) if live => match timers.as_slice() {
-                [timer] => (
-                    Some(Duration::from_millis(u64::from(timer.delay_ms))),
-                    1,
-                    Body::LiveTimerTick {
-                        handle: timer.handle,
-                    },
-                ),
-                _ => return Err("Package lifecycle initialization rejected".into()),
-            },
+            Body::LiveTimerReady(timers) if live => (
+                timers
+                    .into_iter()
+                    .map(|timer| {
+                        (
+                            Body::LiveTimerTick {
+                                handle: timer.handle,
+                            },
+                            Duration::from_millis(u64::from(timer.delay_ms)),
+                        )
+                    })
+                    .collect(),
+                1,
+            ),
             _ => return Err("Package lifecycle initialization rejected".into()),
         };
         for (sequence, paused) in [(4, true), (5, false)]
@@ -864,26 +913,32 @@ fn exchange_package(
         }
         timing
     } else {
-        (None, 1, Body::PackageTick)
+        (Vec::new(), 1)
     };
     let mut lifecycle_state = (false, 4u64);
-    let mut timers = Timers::new(Instant::now());
+    let now = Instant::now();
+    let mut queue = PackageTimerQueue::new(now);
+    for registration in registrations {
+        queue.arm(now, registration)?;
+    }
     for sequence in 1..=if live { u64::MAX - 5 } else { ticks } {
         let base = sequence - 1;
-        if let Some(delay) = delay {
-            wait_package_tick(
+        let dispatched = if queue.pending.is_empty() {
+            None
+        } else {
+            let dispatched = wait_package_tick(
                 &mut input,
                 &mut output,
-                frame(session, sequence + 5, base, tick.clone()),
-                delay,
+                frame(session, sequence + 5, base, Body::PackageTick),
                 state,
-                &mut timers,
+                &mut queue,
                 live.then_some(&mut lifecycle_state),
             )?;
             if !live {
                 println!("Host dispatched scheduled package tick.");
             }
-        }
+            Some(dispatched)
+        };
         let (ack, worker_rejected, cancelled) =
             accept_package_response(&mut output, &mut host, session, sequence, base, live)?;
         if ack
@@ -915,7 +970,7 @@ fn exchange_package(
             return Err("Package scene batch rejected".into());
         }
         send(&mut input, ack)?;
-        if delay.is_some() && !live {
+        if dispatched.is_some() && !live {
             println!("Host acknowledged scheduled package revision {sequence}.");
         }
         if let Some(accepted) = host.snapshot_after(Some(accepted_key)) {
@@ -932,7 +987,13 @@ fn exchange_package(
                 .acknowledged_revision
                 .store(sequence, Ordering::Release);
         }
-        if cancelled {
+        if !cancelled
+            && (live || sequence < ticks)
+            && let Some(registration) = dispatched
+        {
+            queue.arm(Instant::now(), registration)?;
+        }
+        if cancelled && queue.pending.is_empty() {
             drop(input);
             if read_frame(&mut output)?.is_some() {
                 return Err("Package worker sent data after interval cancellation".into());
@@ -980,6 +1041,35 @@ fn exchange_package(
 #[cfg(test)]
 mod package_transport_tests {
     use super::*;
+
+    #[test]
+    fn package_timer_queue_rearms_each_pending_handle_after_resume() {
+        let start = Instant::now();
+        let mut queue = PackageTimerQueue::new(start);
+        for (handle, delay) in [(1, 32), (2, 16)] {
+            queue
+                .arm(
+                    start,
+                    (Body::LiveTimerTick { handle }, Duration::from_millis(delay)),
+                )
+                .unwrap();
+        }
+        let resume = start + Duration::from_secs(1);
+        queue.resume(resume).unwrap();
+        assert_eq!(queue.timers.take_due(resume), Ok(None));
+        for (handle, delay) in [(2, 16), (1, 32)] {
+            let id = queue
+                .timers
+                .take_due(resume + Duration::from_millis(delay))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                queue.pending.remove(&id).unwrap().0,
+                Body::LiveTimerTick { handle }
+            );
+        }
+        assert!(queue.pending.is_empty());
+    }
 
     #[test]
     fn package_bridge_rejects_wrong_context_and_truncation_after_an_accepted_update() {
