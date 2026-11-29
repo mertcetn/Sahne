@@ -97,10 +97,7 @@ pub enum Body {
     LiveTimerTick {
         handle: u8,
     },
-    LiveTimerReady {
-        handle: u8,
-        delay_ms: u32,
-    },
+    LiveTimerReady(Vec<LiveTimerRegistration>),
     PackageTimer {
         delay_ms: u32,
         ticks: u8,
@@ -114,6 +111,12 @@ pub enum Body {
         initial: Vec<Edit>,
     },
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveTimerRegistration {
+    pub handle: u8,
+    pub delay_ms: u32,
+}
+
 impl Message {
     /// Check expected envelope state without advancing any host state.
     /// The caller must still validate direction, handshake and body semantics before commit.
@@ -200,11 +203,13 @@ pub fn write_frame(writer: &mut impl Write, message: &Message) -> Result<()> {
             check_live_timer_handle(*handle)?;
             data.extend_from_slice(&[22, *handle]);
         }
-        Body::LiveTimerReady { handle, delay_ms } => {
-            check_live_timer_handle(*handle)?;
-            check_package_timer(*delay_ms, 1)?;
-            data.extend_from_slice(&[23, *handle]);
-            data.extend_from_slice(&delay_ms.to_le_bytes());
+        Body::LiveTimerReady(timers) => {
+            check_live_timer_registrations(timers)?;
+            data.extend_from_slice(&[23, timers.len() as u8]);
+            for timer in timers {
+                data.push(timer.handle);
+                data.extend_from_slice(&timer.delay_ms.to_le_bytes());
+            }
         }
         Body::PackageTimer { delay_ms, ticks } => {
             check_package_timer(*delay_ms, *ticks)?;
@@ -331,11 +336,19 @@ pub fn read_frame(reader: &mut impl Read) -> Result<Option<Message>> {
             Body::LiveTimerTick { handle }
         }
         23 => {
-            let [handle] = data.array()?;
-            let delay_ms = u32::from_le_bytes(data.array()?);
-            check_live_timer_handle(handle)?;
-            check_package_timer(delay_ms, 1)?;
-            Body::LiveTimerReady { handle, delay_ms }
+            let [count] = data.array()?;
+            let count = usize::from(count);
+            check_live_timer_count(count)?;
+            let mut timers = Vec::with_capacity(count);
+            for _ in 0..count {
+                let [handle] = data.array()?;
+                timers.push(LiveTimerRegistration {
+                    handle,
+                    delay_ms: u32::from_le_bytes(data.array()?),
+                });
+            }
+            check_live_timer_registrations(&timers)?;
+            Body::LiveTimerReady(timers)
         }
         21 => {
             let [ticks] = data.array()?;
@@ -386,6 +399,29 @@ fn decode_paused(data: &mut Decoder<'_>) -> Result<bool> {
 fn check_live_timer_handle(handle: u8) -> Result<()> {
     if !(1..=wallpaper_scene::timer::MAX_TIMERS).contains(&usize::from(handle)) {
         return Err(Error::Invalid("live timer handle outside bounds"));
+    }
+    Ok(())
+}
+
+fn check_live_timer_count(count: usize) -> Result<()> {
+    if !(1..=wallpaper_scene::timer::MAX_TIMERS).contains(&count) {
+        return Err(Error::Invalid("live timer count outside bounds"));
+    }
+    Ok(())
+}
+
+fn check_live_timer_registrations(timers: &[LiveTimerRegistration]) -> Result<()> {
+    check_live_timer_count(timers.len())?;
+    let mut previous = 0;
+    for timer in timers {
+        check_live_timer_handle(timer.handle)?;
+        if timer.handle <= previous {
+            return Err(Error::Invalid(
+                "live timer handles are not strictly increasing",
+            ));
+        }
+        check_package_timer(timer.delay_ms, 1)?;
+        previous = timer.handle;
     }
     Ok(())
 }
@@ -479,10 +515,16 @@ mod tests {
             sample(Body::ProbeResult { denied: u32::MAX }),
             sample(Body::PackageTick),
             sample(Body::LiveTimerTick { handle: 64 }),
-            sample(Body::LiveTimerReady {
-                handle: 2,
-                delay_ms: 1000,
-            }),
+            sample(Body::LiveTimerReady(vec![
+                LiveTimerRegistration {
+                    handle: 2,
+                    delay_ms: 1000,
+                },
+                LiveTimerRegistration {
+                    handle: 64,
+                    delay_ms: 16,
+                },
+            ])),
             sample(Body::PackageTimer {
                 delay_ms: 32,
                 ticks: MAX_PACKAGE_TICKS,
@@ -507,10 +549,10 @@ mod tests {
             assert!(
                 write_frame(
                     &mut Vec::new(),
-                    &sample(Body::LiveTimerReady {
+                    &sample(Body::LiveTimerReady(vec![LiveTimerRegistration {
                         handle,
                         delay_ms: 16,
-                    })
+                    }]))
                 )
                 .is_err()
             );
@@ -519,14 +561,28 @@ mod tests {
             assert!(
                 write_frame(
                     &mut Vec::new(),
-                    &sample(Body::LiveTimerReady {
+                    &sample(Body::LiveTimerReady(vec![LiveTimerRegistration {
                         handle: 1,
                         delay_ms,
-                    })
+                    }]))
                 )
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn live_timer_registrations_reject_empty_duplicate_or_oversized_lists() {
+        let timer = LiveTimerRegistration {
+            handle: 1,
+            delay_ms: 16,
+        };
+        for timers in [vec![], vec![timer; 2], vec![timer; 65]] {
+            assert!(write_frame(&mut Vec::new(), &sample(Body::LiveTimerReady(timers))).is_err());
+        }
+        let mut wire = encoded(&sample(Body::LiveTimerReady(vec![timer])));
+        wire[31] = 65;
+        assert!(read_frame(&mut Cursor::new(wire)).is_err());
     }
 
     #[test]

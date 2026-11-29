@@ -674,10 +674,10 @@ pub fn worker(
         )?;
         if let Some(timer) = &timer {
             let ready = if mode.is_live_package() {
-                Body::LiveTimerReady {
+                Body::LiveTimerReady(vec![wallpaper_protocol::LiveTimerRegistration {
                     handle: callbacks.live_timer_handle(),
                     delay_ms: timer.delay_ms,
-                }
+                }])
             } else {
                 Body::PackageTimer {
                     delay_ms: timer.delay_ms,

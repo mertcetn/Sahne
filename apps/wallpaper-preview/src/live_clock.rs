@@ -828,11 +828,16 @@ fn exchange_package(
                 u64::from(ticks),
                 Body::PackageTick,
             ),
-            Body::LiveTimerReady { delay_ms, handle } if live => (
-                Some(Duration::from_millis(u64::from(delay_ms))),
-                1,
-                Body::LiveTimerTick { handle },
-            ),
+            Body::LiveTimerReady(timers) if live => match timers.as_slice() {
+                [timer] => (
+                    Some(Duration::from_millis(u64::from(timer.delay_ms))),
+                    1,
+                    Body::LiveTimerTick {
+                        handle: timer.handle,
+                    },
+                ),
+                _ => return Err("Package lifecycle initialization rejected".into()),
+            },
             _ => return Err("Package lifecycle initialization rejected".into()),
         };
         for (sequence, paused) in [(4, true), (5, false)]
