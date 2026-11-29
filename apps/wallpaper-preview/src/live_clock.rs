@@ -18,6 +18,7 @@ use wallpaper_protocol::{
 };
 use wallpaper_scene::{
     Color, Content,
+    timer::Timers,
     transaction::{Edit, HostScene, Snapshot},
 };
 
@@ -664,10 +665,15 @@ fn wait_package_tick(
     tick: Message,
     delay: Duration,
     state: &ChannelState,
+    timers: &mut Timers,
     mut lifecycle: Option<&mut (bool, u64)>,
 ) -> WorkerResult<()> {
-    let mut wake = Instant::now() + delay;
+    let now = Instant::now();
+    let mut timer = timers
+        .schedule(now, delay, false)
+        .map_err(|_| "Could not arm package timer")?;
     if lifecycle.is_some() {
+        let wake = timers.next_wake().ok_or("Missing package wake deadline")?;
         state
             .signal
             .send(Signal::Deadline(Some(wake + RESPONSE_LIMIT)))?;
@@ -699,6 +705,9 @@ fn wait_package_tick(
                 {
                     return Err("Package lifecycle callback rejected".into());
                 }
+                timers
+                    .set_paused(Instant::now(), desired)
+                    .map_err(|_| "Could not update package timer lifecycle")?;
                 *paused = desired;
                 *sequence = sequence
                     .checked_add(1)
@@ -712,7 +721,12 @@ fn wait_package_tick(
                 if desired {
                     state.signal.send(Signal::Deadline(None))?;
                 } else {
-                    wake = Instant::now() + delay;
+                    // Resume starts a fresh delay and discards the old due time.
+                    timers.cancel(timer);
+                    timer = timers
+                        .schedule(Instant::now(), delay, false)
+                        .map_err(|_| "Could not re-arm package timer after resume")?;
+                    let wake = timers.next_wake().ok_or("Missing package wake deadline")?;
                     state
                         .signal
                         .send(Signal::Deadline(Some(wake + RESPONSE_LIMIT)))?;
@@ -725,11 +739,18 @@ fn wait_package_tick(
                 continue;
             }
         }
-        if let Some(remaining) = wake.checked_duration_since(Instant::now()) {
-            thread::park_timeout(remaining);
-        } else {
+        let now = Instant::now();
+        if let Some(due) = timers
+            .take_due(now)
+            .map_err(|_| "Could not dispatch package timer")?
+        {
+            if due != timer {
+                return Err("Unexpected timer due in package exchange".into());
+            }
             return send(input, tick);
         }
+        let wake = timers.next_wake().ok_or("Missing package wake deadline")?;
+        thread::park_timeout(wake.saturating_duration_since(now));
     }
 }
 
@@ -835,6 +856,7 @@ fn exchange_package(
     };
     let live = lifecycle.handles_live_events();
     let mut lifecycle_state = (false, 4u64);
+    let mut timers = Timers::new(Instant::now());
     for sequence in 1..=if live { u64::MAX - 5 } else { ticks } {
         let base = sequence - 1;
         if let Some(delay) = delay {
@@ -844,6 +866,7 @@ fn exchange_package(
                 frame(session, sequence + 5, base, Body::PackageTick),
                 delay,
                 state,
+                &mut timers,
                 live.then_some(&mut lifecycle_state),
             )?;
             if !live {

@@ -196,6 +196,8 @@ Two additional isolated cases requested cancellation and then failed the same ca
 
 On November 29, 2026, a local Windows desktop check confirmed that the second interval update remained visible behind the desktop icons after cancellation. The preview logged exactly two accepted worker snapshots, both profile cleanups and scene retention after normal worker completion. Local evidence: `target/interval-cancel-visual/00eee30fcf9e4a8b95eb367ae8d86484/desktop.stdout.log` and `desktop.stderr.log`.
 
+The package host now schedules through the shared monotonic timer queue. It arms the next one-shot queue entry only after acknowledgement of the previous revision and starts a full delay after resume. All 91 headless package cases passed, including bounded scheduling, live pause and resume, one-shot completion and interval cancellation. Local report: `target/script-preview-validation/2eeae80d0b5e4671b6fbb8b67abf29aa/summary.json`.
+
 The one-shot regression verifies that the callback runs after pause and resume, publishes exactly one snapshot, and completes with both AppContainer profiles cleaned up. A second case rejects combining interval and timeout registrations. All 89 headless package cases passed. Local report: `target/script-preview-validation/d98659c6f93946b6bde4056c083d2d4f/summary.json`.
 
 On November 28, 2026, a local Windows desktop check displayed the one-shot package behind the desktop icons. The user confirmed the updated text stayed visible after the worker finished. The preview log recorded one accepted worker snapshot, both profile cleanups and scene retention after normal worker completion. Local evidence: `target/timeout-visual-check/ad43cafa8c974abb832225b910bc73ed/desktop.stderr.log` and `desktop.stdout.log`.
