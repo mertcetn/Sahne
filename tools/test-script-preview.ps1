@@ -271,23 +271,24 @@ $results = foreach ($case in $catalog) {
     $cleanupCount = [regex]::Matches($stdout, '(?m)^Package worker profile cleanup verified\.\r?$').Count
     $accepted = '(?m)^Live package transaction verified; scene changed=(true|false); worker cleaned up\.\r?$'
     $passed = $result.Completion -eq 'Exited' -and "$stdout$stderr" -notmatch 'private-fixture-error'
+    $lpacCount = [regex]::Matches($stdout, '(?m)^Package LPAC launch policy applied; AppContainer SID and zero capabilities verified\.\r?$').Count
     if ($case.ContainsKey('Isolated')) {
         $helperCount = [regex]::Matches($stdout, '(?m)^Package helper profile cleanup verified\.\r?$').Count
         $passed = $passed -and $helperCount -eq 1
         $launches = [regex]::Matches($stdout, '(?m)^Package execution worker launch requested\.\r?$')
         if ($case.ContainsKey('Reject')) {
-            $passed = $passed -and $launches.Count -eq 0
+            $passed = $passed -and $launches.Count -eq 0 -and $lpacCount -eq 1
         }
         else {
             $helperCleaned = $stdout.IndexOf('Package helper profile cleanup verified.', [StringComparison]::Ordinal)
-            $passed = $passed -and $launches.Count -eq 1 -and $helperCleaned -ge 0 -and
+            $passed = $passed -and $launches.Count -eq 1 -and $lpacCount -eq 2 -and $helperCleaned -ge 0 -and
                 $launches[0].Index -gt $helperCleaned
         }
     }
     if ($case.ContainsKey('Intake')) {
         $cleanupCount = [regex]::Matches($stdout, '(?m)^Package helper profile cleanup verified\.\r?$').Count
         $validated = $stdout -match '(?m)^Package validated and compiled in AppContainer\.\r?$'
-        $passed = $passed -and $cleanupCount -eq 1
+        $passed = $passed -and $cleanupCount -eq 1 -and $lpacCount -eq 1
         if ($case.ContainsKey('Reject')) {
             $passed = $passed -and $result.ExitCode -ne 0 -and -not $validated -and
                 $stderr.Contains("Package rejected by AppContainer $($case.Reject)")

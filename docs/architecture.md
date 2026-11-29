@@ -892,3 +892,7 @@ Package validation, filesystem and network isolation, bounded per-operation work
 ## 131. Isolated script packages with PNG assets
 
 The preparation helper compiles the scene, decodes supported PNGs and builds the bounded script program. The host independently validates the flat scene, decoded assets and initial script bindings. Only the script program and its bindings cross into the execution worker. After an accepted update, the host retains the updated scene alongside the existing image assets. The renderer checks that worker snapshots preserve scene topology and can rebuild its textures from those host-owned assets if the GPU state is recreated.
+
+## 132. Package worker launch policy
+
+The Windows package preparation and execution workers use the documented Less Privileged AppContainer (LPAC) creation policy. The launcher opts out of the All Application Packages group when creating the suspended worker and does not fall back to an ordinary AppContainer if creation fails. Before resuming, it verifies membership in the configured Job, AppContainer identity, the exact package SID and zero capabilities. The package test runner counts these launch records for each stage. [Microsoft LPAC launch documentation](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer)

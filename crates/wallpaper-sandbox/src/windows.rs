@@ -879,10 +879,26 @@ pub fn spawn_probe(
     };
     cpu::configure(job.as_raw_handle(), cpu_rate)?;
     let jobs = [job.as_raw_handle()];
-    let mut attributes = Attributes::new(3)?;
+    let require_lpac = matches!(case, "package-snapshot" | "package-script-snapshot")
+        || matches!(
+            case,
+            "local-script-package" | "preview-lifecycle-package" | "package-write-stall-check"
+        )
+        || case.starts_with("live-lifecycle-");
+    // Documented PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT value.
+    const ALL_APPLICATION_PACKAGES_OPT_OUT: u32 = 1;
+    let mut attributes = Attributes::new(3 + u32::from(require_lpac))?;
     attributes.set(PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize, &caps)?;
     attributes.set(PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize, &inherited)?;
     attributes.set(PROC_THREAD_ATTRIBUTE_JOB_LIST as usize, &jobs)?;
+    if require_lpac {
+        attributes
+            .set(
+                PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY as usize,
+                &ALL_APPLICATION_PACKAGES_OPT_OUT,
+            )
+            .map_err(|error| io::Error::other(format!("Set LPAC launch policy: {error}")))?;
+    }
     startup.lpAttributeList = attributes.pointer();
     profile.record_launch_intent()?;
     let mut process = PROCESS_INFORMATION::default();
@@ -904,7 +920,8 @@ pub fn spawn_probe(
             &startup.StartupInfo,
             &mut process,
         )
-    })?;
+    })
+    .map_err(|error| io::Error::other(format!("Create AppContainer worker: {error}")))?;
     drop(attributes);
     // SAFETY: CreateProcess succeeded and transferred both handles.
     let child = unsafe {
@@ -928,6 +945,11 @@ pub fn spawn_probe(
         ));
     }
     verify_token(child.process.as_raw_handle(), profile.sid)?;
+    if require_lpac {
+        println!(
+            "Package LPAC launch policy applied; AppContainer SID and zero capabilities verified."
+        );
+    }
     profile.record_worker(process.dwProcessId)?;
     let strict_handles = if case == "handles" {
         let mut policy = PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY::default();
