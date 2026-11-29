@@ -63,6 +63,9 @@ $cases = @(
     @{ Name = 'intake-image'; Intake = $true; Image = 'valid' }
     @{ Name = 'intake-invalid-image'; Intake = $true; Image = 'invalid'; Reject = 'compilation' }
     @{ Name = 'intake-missing-image'; Intake = $true; Image = 'missing'; Reject = 'compilation' }
+    # Single-row RGBA8 PNGs with transparent pixels, at and above the width limit.
+    @{ Name = 'intake-image-width-at-limit'; Intake = $true; Image = 'valid'; ImageBytes = 'iVBORw0KGgoAAAANSUhEUgAAEAAAAAABCAYAAABeIWt8AAAAJ0lEQVR4nO3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIDeBkABAAEK6/inAAAAAElFTkSuQmCC' }
+    @{ Name = 'intake-image-width-over-limit'; Intake = $true; Image = 'valid'; ImageBytes = 'iVBORw0KGgoAAAANSUhEUgAAEAEAAAABCAYAAACx4wBCAAAAJ0lEQVR4nO3BMQEAAADCoPVPbQ0PoAAAAAAAAAAAAAAAAAAAAIAeDEAFAAGMWrldAAAAAElFTkSuQmCC'; Reject = 'compilation' }
     @{ Name = 'intake-html-over-limit'; Intake = $true; Script = '() => {}'; HtmlBytes = (1024 * 1024) + 1; Reject = 'compilation' }
     @{ Name = 'intake-html-at-limit'; Intake = $true; Script = '() => {}'; HtmlBytes = 1024 * 1024 }
     @{ Name = 'isolated-script-changed'; Isolated = $true; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
@@ -160,6 +163,9 @@ $results = foreach ($case in $cases) {
         }
         if ($case.Image -eq 'invalid') {
             [IO.File]::WriteAllBytes((Join-Path $inputFolder 'checker.png'), [byte[]]@(0, 1, 2))
+        }
+        if ($case.ContainsKey('ImageBytes')) {
+            [IO.File]::WriteAllBytes((Join-Path $inputFolder 'checker.png'), [Convert]::FromBase64String($case.ImageBytes))
         }
     }
     if ($case.ContainsKey('Script')) {

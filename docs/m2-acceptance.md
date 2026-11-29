@@ -79,6 +79,8 @@ On 2026-11-28, all 59 package cases passed. The two new cases verified that AppC
 
 On 2026-11-29, the package intake regression kept the HTML and stylesheet from the valid PNG example and omitted the referenced image. The AppContainer helper rejected the package during compilation, the host reported no validated scene, and the helper profile was removed. Local report: `target/script-preview-validation/a7a77e3bf542444e8019307536d88606/summary.json`.
 
+The package intake image width regression used two single-row RGBA8 PNGs. The helper accepted the 4096-pixel image and the host independently validated the returned scene and image. The helper rejected the 4097-pixel image during compilation. Both runs verified helper profile cleanup. Local report: `target/script-preview-validation/859773f4b53542ee96afe8a8351b7e3c/summary.json`.
+
 A subsequent isolated live fixture verified that `console`, `print`, `fetch`, `require`, `std` and `os` were absent during package callbacks while the bounded DOM update path remained usable. All 60 cases passed when the suite ran on its own. Two earlier concurrent validation runs each recorded one lifecycle initialization rejection while other heavy checks were running. The standalone result does not establish behavior under system-wide load. Local report: `target/script-preview-validation/36092ee0ddcd4c45a65ac0dc3eab1504/summary.json`.
 
 The November 27, 2026 package regression passed all 49 cases. Its stale-batch case observed one accepted snapshot, a terminal context rejection and both AppContainer profile cleanups. Local report: `target/script-preview-validation/a0a163885e044380838b98afef58e944/summary.json`.
