@@ -61,6 +61,8 @@ Reviewed November 26, 2026. The Windows headless package regression passed 34 lo
 
 See [Windows AppContainer intake check](m3-manifest.md#windows-appcontainer-intake-check), [integrated script regression](m4-scene-transactions.md#integrated-script-preview-regression), and [live trusted package lifecycle](m4-timers.md#live-trusted-package-lifecycle-preview).
 
+On November 29, 2026, the Windows default AppContainer probe suite passed all 50 fixed cases and verified profile cleanup for all 56 launches. The separate headless package suite passed all 94 cases. Both runs reused the local release binaries. The fixed-probe results cover the fixture entry point. The remaining integrated G2 cases still require evidence from the package entry point. Local reports: `target/sandbox-validation/234d04b3faa34872a85ca8cfe6fef23f/summary.json` and `target/script-preview-validation/dfab289667bb49c291c5691b9400a6c4/summary.json`.
+
 The [M4 advisory refresh](m2-js-dependencies.md#m4-advisory-refresh) checked all 243 locked crates.io versions and the embedded engine's upstream advisories. It confirmed the existing renderer findings and the need to retain the G2 decision until the remaining source and isolation work is complete.
 
 The preview's package response reader has a local byte-stream regression after the host has accepted revision 1. Responses with a different session, repeated or skipped sequence, stale base revision, unexpected message kind or truncated frame fail without changing the accepted revision or snapshot. Real AppContainer fixtures cover a different session, skipped sequence, unexpected message kind, a repeated batch with its original base revision and an incomplete response payload.
