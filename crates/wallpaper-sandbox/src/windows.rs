@@ -15,8 +15,9 @@ use windows_sys::Win32::{
     Security::{Authorization::*, Cryptography::*, Isolation::*, *},
     Storage::FileSystem::{
         CreateFileW, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL, FILE_CREATE_PIPE_INSTANCE,
-        FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_READ_DATA,
-        FILE_WRITE_DATA, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, READ_CONTROL, SYNCHRONIZE, WRITE_DAC,
+        FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+        FILE_READ_DATA, FILE_WRITE_DATA, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, READ_CONTROL,
+        SYNCHRONIZE, WRITE_DAC,
     },
     System::{
         Diagnostics::Debug::{GetErrorMode, SEM_NOGPFAULTERRORBOX, SetErrorMode},
@@ -506,6 +507,77 @@ pub fn is_appcontainer() -> io::Result<bool> {
     let token = token(unsafe { GetCurrentProcess() })?;
     Ok(token_number(token.as_raw_handle(), TokenIsAppContainer)? == 1)
 }
+fn package_read_allowed(token: HANDLE, principal: &str) -> io::Result<bool> {
+    let sddl = wide(format!("O:SYG:SYD:(A;;0x1;;;WD)(A;;0x1;;;{principal})"))?;
+    let mut descriptor = ptr::null_mut();
+    // SAFETY: The API parses a terminated string and returns a LocalFree allocation.
+    check(unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            1,
+            &mut descriptor,
+            ptr::null_mut(),
+        )
+    })?;
+    let descriptor = LocalAllocation(descriptor);
+    let mapping = GENERIC_MAPPING {
+        GenericRead: FILE_GENERIC_READ,
+        GenericWrite: FILE_GENERIC_WRITE,
+        GenericExecute: FILE_GENERIC_EXECUTE,
+        GenericAll: FILE_ALL_ACCESS,
+    };
+    let mut privileges = PRIVILEGE_SET::default();
+    let mut privilege_size = size_of::<PRIVILEGE_SET>() as u32;
+    let (mut granted, mut allowed) = (0, 0);
+    // SAFETY: The descriptor, impersonation token and sized output buffers are live.
+    // Only FILE_READ_DATA is requested, which uses no privileges.
+    check(unsafe {
+        AccessCheck(
+            descriptor.0,
+            token,
+            FILE_READ_DATA,
+            &mapping,
+            &mut privileges,
+            &mut privilege_size,
+            &mut granted,
+            &mut allowed,
+        )
+    })?;
+    Ok(allowed != 0 && granted & FILE_READ_DATA != 0)
+}
+
+fn verify_package_access(process: HANDLE, require_lpac: bool) -> io::Result<()> {
+    let (mut primary, mut impersonation) = (ptr::null_mut(), ptr::null_mut());
+    // SAFETY: Both calls return owned handles. The host does not impersonate the worker.
+    let impersonation = unsafe {
+        check(OpenProcessToken(
+            process,
+            TOKEN_QUERY | TOKEN_DUPLICATE,
+            &mut primary,
+        ))?;
+        let primary = own(primary)?;
+        check(DuplicateToken(
+            primary.as_raw_handle(),
+            SecurityIdentification,
+            &mut impersonation,
+        ))?;
+        own(impersonation)?
+    };
+    let token = impersonation.as_raw_handle();
+    // All Restricted Application Packages is the positive control for both policies.
+    if !package_read_allowed(token, "S-1-15-2-2")? {
+        return Err(io::Error::other(
+            "Worker failed the restricted package access control",
+        ));
+    }
+    if package_read_allowed(token, "AC")? == require_lpac {
+        return Err(io::Error::other(
+            "Worker access did not match the All Application Packages policy",
+        ));
+    }
+    Ok(())
+}
+
 fn verify_token(process: HANDLE, sid: PSID) -> io::Result<()> {
     let handle = token(process)?;
     let raw = handle.as_raw_handle();
@@ -945,9 +1017,13 @@ pub fn spawn_probe(
         ));
     }
     verify_token(child.process.as_raw_handle(), profile.sid)?;
+    if require_lpac || case == "healthy" {
+        verify_package_access(child.process.as_raw_handle(), require_lpac)
+            .map_err(|error| io::Error::other(format!("Verify package access: {error}")))?;
+    }
     if require_lpac {
         println!(
-            "Package LPAC launch policy applied; AppContainer SID and zero capabilities verified."
+            "Package LPAC access verified; restricted-package control allowed, All Application Packages denied."
         );
     }
     profile.record_worker(process.dwProcessId)?;

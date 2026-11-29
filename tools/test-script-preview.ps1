@@ -271,7 +271,7 @@ $results = foreach ($case in $catalog) {
     $cleanupCount = [regex]::Matches($stdout, '(?m)^Package worker profile cleanup verified\.\r?$').Count
     $accepted = '(?m)^Live package transaction verified; scene changed=(true|false); worker cleaned up\.\r?$'
     $passed = $result.Completion -eq 'Exited' -and "$stdout$stderr" -notmatch 'private-fixture-error'
-    $lpacCount = [regex]::Matches($stdout, '(?m)^Package LPAC launch policy applied; AppContainer SID and zero capabilities verified\.\r?$').Count
+    $lpacCount = [regex]::Matches($stdout, '(?m)^Package LPAC access verified; restricted-package control allowed, All Application Packages denied\.\r?$').Count
     if ($case.ContainsKey('Isolated')) {
         $helperCount = [regex]::Matches($stdout, '(?m)^Package helper profile cleanup verified\.\r?$').Count
         $passed = $passed -and $helperCount -eq 1
