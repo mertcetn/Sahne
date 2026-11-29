@@ -130,6 +130,10 @@ Use `setTimeout(callback, delayMs)` as the one-shot alternative during synchrono
 
 After either a successful timeout or a cancelled interval, the host validates and acknowledges the final DOM batch, the worker stops and the latest accepted scene remains available for display. Use `--check-isolated-script-timeout <absolute-folder>` for the headless one-shot fixture and `--check-isolated-script-interval-cancel <absolute-folder>` for interval cancellation. Use `--desktop` with the live preview to attach behind Windows icons. `tickCount` is reserved for the bounded lifecycle check. Multiple simultaneous timers and cancellation of an already scheduled timeout remain open.
 
+The isolated live path carries the active timer handle in both its readiness message and its host tick. The worker checks the exact handle before running the callback. A script that supplies `intervalMs` and `tick` uses internal handle 1. A replacement registered after `clearTimeout` uses its new handle.
+
+The codec rejects handles outside 1 through 64 and readiness delays outside 16 through 1000 milliseconds. All 93 headless package cases passed with the keyed live messages, including timeout replacement. Local report: `target/script-preview-validation/7c8f7e6204d2492ea6ee4850233b8984/summary.json`.
+
 The preview uses the existing Windows session, display and power notifications and the window's minimized state. It sends pause and resume between acknowledged updates. Acknowledged pause stops new ticks. After resume, the host waits for a new interval before dispatching the next tick. If the worker fails, the preview retains the last accepted scene. Windows session messages are documented by [Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/termserv/wm-wtssession-change).
 
 The live preview logs the first eight presented frames, accepted snapshots and lifecycle acknowledgements in each category. The exit summary reports the totals observed by the preview, and terminal worker failures still appear in the log. Snapshot and acknowledgement totals count events received by the preview from the worker bridge's latest-value mailbox.

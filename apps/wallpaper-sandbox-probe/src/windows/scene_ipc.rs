@@ -673,17 +673,18 @@ pub fn worker(
             },
         )?;
         if let Some(timer) = &timer {
-            send(
-                output,
-                envelope(
-                    session,
-                    3,
-                    Body::PackageTimer {
-                        delay_ms: timer.delay_ms,
-                        ticks: timer.ticks,
-                    },
-                ),
-            )?;
+            let ready = if mode.is_live_package() {
+                Body::LiveTimerReady {
+                    handle: callbacks.live_timer_handle(),
+                    delay_ms: timer.delay_ms,
+                }
+            } else {
+                Body::PackageTimer {
+                    delay_ms: timer.delay_ms,
+                    ticks: timer.ticks,
+                }
+            };
+            send(output, envelope(session, 3, ready))?;
         } else {
             send(output, envelope(session, 3, Body::LifecycleReady))?;
         }
@@ -760,7 +761,17 @@ pub fn worker(
                             .ok_or("Package tick sequence exhausted")?,
                         sequence - 1,
                     )?;
-                    if request.body != Body::PackageTick || package_paused {
+                    let expected_tick = if mode.is_live_package() {
+                        Body::LiveTimerTick {
+                            handle: local_callbacks
+                                .as_ref()
+                                .ok_or("Missing package callbacks")?
+                                .live_timer_handle(),
+                        }
+                    } else {
+                        Body::PackageTick
+                    };
+                    if request.body != expected_tick || package_paused {
                         return Err("Expected host package tick".into());
                     }
                     break;

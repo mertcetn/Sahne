@@ -94,6 +94,13 @@ pub enum Body {
     },
     LifecycleReady,
     PackageTick,
+    LiveTimerTick {
+        handle: u8,
+    },
+    LiveTimerReady {
+        handle: u8,
+        delay_ms: u32,
+    },
     PackageTimer {
         delay_ms: u32,
         ticks: u8,
@@ -189,6 +196,16 @@ pub fn write_frame(writer: &mut impl Write, message: &Message) -> Result<()> {
         Body::LifecycleAck { paused } => data.extend_from_slice(&[18, u8::from(*paused)]),
         Body::LifecycleReady => data.push(19),
         Body::PackageTick => data.push(20),
+        Body::LiveTimerTick { handle } => {
+            check_live_timer_handle(*handle)?;
+            data.extend_from_slice(&[22, *handle]);
+        }
+        Body::LiveTimerReady { handle, delay_ms } => {
+            check_live_timer_handle(*handle)?;
+            check_package_timer(*delay_ms, 1)?;
+            data.extend_from_slice(&[23, *handle]);
+            data.extend_from_slice(&delay_ms.to_le_bytes());
+        }
         Body::PackageTimer { delay_ms, ticks } => {
             check_package_timer(*delay_ms, *ticks)?;
             data.extend_from_slice(&[21, *ticks]);
@@ -308,6 +325,18 @@ pub fn read_frame(reader: &mut impl Read) -> Result<Option<Message>> {
         },
         19 => Body::LifecycleReady,
         20 => Body::PackageTick,
+        22 => {
+            let [handle] = data.array()?;
+            check_live_timer_handle(handle)?;
+            Body::LiveTimerTick { handle }
+        }
+        23 => {
+            let [handle] = data.array()?;
+            let delay_ms = u32::from_le_bytes(data.array()?);
+            check_live_timer_handle(handle)?;
+            check_package_timer(delay_ms, 1)?;
+            Body::LiveTimerReady { handle, delay_ms }
+        }
         21 => {
             let [ticks] = data.array()?;
             let delay_ms = u32::from_le_bytes(data.array()?);
@@ -352,6 +381,13 @@ fn decode_paused(data: &mut Decoder<'_>) -> Result<bool> {
         1 => Ok(true),
         _ => Err(Error::Invalid("invalid lifecycle state")),
     }
+}
+
+fn check_live_timer_handle(handle: u8) -> Result<()> {
+    if !(1..=wallpaper_scene::timer::MAX_TIMERS).contains(&usize::from(handle)) {
+        return Err(Error::Invalid("live timer handle outside bounds"));
+    }
+    Ok(())
 }
 
 fn check_package_timer(delay_ms: u32, ticks: u8) -> Result<()> {
@@ -442,6 +478,11 @@ mod tests {
             sample(Body::Pong { nonce: u64::MAX }),
             sample(Body::ProbeResult { denied: u32::MAX }),
             sample(Body::PackageTick),
+            sample(Body::LiveTimerTick { handle: 64 }),
+            sample(Body::LiveTimerReady {
+                handle: 2,
+                delay_ms: 1000,
+            }),
             sample(Body::PackageTimer {
                 delay_ms: 32,
                 ticks: MAX_PACKAGE_TICKS,
@@ -457,6 +498,37 @@ mod tests {
         }
         assert!(read_frame(&mut stream).unwrap().is_none());
     }
+    #[test]
+    fn live_timer_frames_reject_out_of_range_handles_and_delays() {
+        for handle in [0, 65] {
+            let mut wire = encoded(&sample(Body::LiveTimerTick { handle: 1 }));
+            wire[31] = handle;
+            assert!(read_frame(&mut Cursor::new(wire)).is_err());
+            assert!(
+                write_frame(
+                    &mut Vec::new(),
+                    &sample(Body::LiveTimerReady {
+                        handle,
+                        delay_ms: 16,
+                    })
+                )
+                .is_err()
+            );
+        }
+        for delay_ms in [15, 1001] {
+            assert!(
+                write_frame(
+                    &mut Vec::new(),
+                    &sample(Body::LiveTimerReady {
+                        handle: 1,
+                        delay_ms,
+                    })
+                )
+                .is_err()
+            );
+        }
+    }
+
     #[test]
     fn probe_result_has_exact_bounded_body() {
         let message = sample(Body::ProbeResult { denied: 23 });

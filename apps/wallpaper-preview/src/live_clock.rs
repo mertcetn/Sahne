@@ -817,14 +817,21 @@ fn exchange_package(
     state.program_write.store(WRITE_PENDING, Ordering::Release);
     send(&mut input, frame(session, 2, 0, program))?;
     state.program_write.store(WRITE_COMPLETE, Ordering::Release);
-    let (delay, ticks) = if lifecycle != Lifecycle::OneShot {
+    let live = lifecycle.handles_live_events();
+    let (delay, ticks, tick) = if lifecycle != Lifecycle::OneShot {
         let ready = read_frame(&mut output)?.ok_or("Missing package lifecycle readiness")?;
         ready.check_context(session, 3, 0)?;
         let timing = match ready.body {
-            Body::LifecycleReady if lifecycle == Lifecycle::Check => (None, 1),
-            Body::PackageTimer { delay_ms, ticks } => (
+            Body::LifecycleReady if lifecycle == Lifecycle::Check => (None, 1, Body::PackageTick),
+            Body::PackageTimer { delay_ms, ticks } if !live => (
                 Some(Duration::from_millis(u64::from(delay_ms))),
                 u64::from(ticks),
+                Body::PackageTick,
+            ),
+            Body::LiveTimerReady { delay_ms, handle } if live => (
+                Some(Duration::from_millis(u64::from(delay_ms))),
+                1,
+                Body::LiveTimerTick { handle },
             ),
             _ => return Err("Package lifecycle initialization rejected".into()),
         };
@@ -852,9 +859,8 @@ fn exchange_package(
         }
         timing
     } else {
-        (None, 1)
+        (None, 1, Body::PackageTick)
     };
-    let live = lifecycle.handles_live_events();
     let mut lifecycle_state = (false, 4u64);
     let mut timers = Timers::new(Instant::now());
     for sequence in 1..=if live { u64::MAX - 5 } else { ticks } {
@@ -863,7 +869,7 @@ fn exchange_package(
             wait_package_tick(
                 &mut input,
                 &mut output,
-                frame(session, sequence + 5, base, Body::PackageTick),
+                frame(session, sequence + 5, base, tick.clone()),
                 delay,
                 state,
                 &mut timers,

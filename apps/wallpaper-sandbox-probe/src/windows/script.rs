@@ -464,6 +464,12 @@ impl RetainedCallbacks {
             .is_some_and(|interval| interval.cancelled.get() || interval.one_shot.get())
     }
 
+    pub fn live_timer_handle(&self) -> u8 {
+        self.interval
+            .as_ref()
+            .map_or(1, |timer| timer.handle.get() as u8)
+    }
+
     fn run_tick(&self, bindings: &[Binding], display_time: &str) -> Result<Vec<Edit>> {
         let interrupted = arm_deadline(&self.runtime);
         let rejected = track_rejections(&self.runtime);
