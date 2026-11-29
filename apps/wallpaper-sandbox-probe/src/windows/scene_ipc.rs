@@ -24,6 +24,7 @@ pub enum Mode {
     LiveLifecycle,
     LiveLifecycleWatchdog,
     LiveLifecycleExit,
+    LiveLifecycleFailure,
     LiveLifecycleStale,
     LiveLifecycleTruncated,
     LiveLifecycleWrongSession,
@@ -47,6 +48,7 @@ impl Mode {
             "live-lifecycle-package" => Some(Self::LiveLifecycle),
             "live-lifecycle-watchdog-check" => Some(Self::LiveLifecycleWatchdog),
             "live-lifecycle-exit-check" => Some(Self::LiveLifecycleExit),
+            "live-lifecycle-failure-check" => Some(Self::LiveLifecycleFailure),
             "live-lifecycle-stale-check" => Some(Self::LiveLifecycleStale),
             "live-lifecycle-truncated-check" => Some(Self::LiveLifecycleTruncated),
             "live-lifecycle-wrong-session-check" => Some(Self::LiveLifecycleWrongSession),
@@ -77,6 +79,7 @@ impl Mode {
             Self::LiveLifecycle
                 | Self::LiveLifecycleWatchdog
                 | Self::LiveLifecycleExit
+                | Self::LiveLifecycleFailure
                 | Self::LiveLifecycleStale
                 | Self::LiveLifecycleTruncated
                 | Self::LiveLifecycleWrongSession
@@ -794,6 +797,7 @@ pub fn worker(
                     return Err("Watchdog fixture reached its fallback deadline".into());
                 }
                 Mode::LiveLifecycleExit => return Ok(()),
+                Mode::LiveLifecycleFailure => std::process::exit(42),
                 Mode::LiveLifecycleWrongSession | Mode::LiveLifecycleSkippedSequence => {
                     let response_session = if mode == Mode::LiveLifecycleWrongSession {
                         session.wrapping_add(1).max(1)

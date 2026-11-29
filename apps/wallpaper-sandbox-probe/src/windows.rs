@@ -324,6 +324,7 @@ fn worker(args: &[String]) -> Result<()> {
         | "live-lifecycle-package"
         | "live-lifecycle-watchdog-check"
         | "live-lifecycle-exit-check"
+        | "live-lifecycle-failure-check"
         | "live-lifecycle-stale-check"
         | "live-lifecycle-truncated-check"
         | "live-lifecycle-wrong-session-check"

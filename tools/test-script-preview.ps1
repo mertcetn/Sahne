@@ -119,6 +119,7 @@ $catalog = @(
     @{ Name = 'isolated-script-live-stack-limit'; Isolated = $true; Live = $true; RuntimeReject = $true; Script = '(() => { let calls = 0; function depth(n) { return n === 0 ? 0 : 1 + depth(n - 1); } return { intervalMs: 250, pause() {}, resume() {}, tick(document) { const node = document.getElementById("status"); node.textContent = "Tick " + (++calls); if (calls !== 2) return; try { depth(10000); } catch (error) { if (error instanceof RangeError && error.message.includes("stack")) throw error; } } }; })()' }
     @{ Name = 'isolated-script-worker-timeout'; Isolated = $true; Watchdog = $true; Script = '({ intervalMs: 32, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
     @{ Name = 'isolated-script-worker-exit'; Isolated = $true; WorkerExit = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
+    @{ Name = 'isolated-script-worker-failure'; Isolated = $true; WorkerFailure = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
     @{ Name = 'isolated-script-stale-batch'; Isolated = $true; StaleBatch = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
     @{ Name = 'isolated-script-truncated-batch'; Isolated = $true; TruncatedBatch = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
 )
@@ -243,6 +244,7 @@ $results = foreach ($case in $catalog) {
     $mode = if ($case.ContainsKey('Intake')) { '--check-package-intake' }
         elseif ($case.ContainsKey('Watchdog')) { '--check-isolated-script-worker-timeout' }
         elseif ($case.ContainsKey('WorkerExit')) { '--check-isolated-script-worker-exit' }
+        elseif ($case.ContainsKey('WorkerFailure')) { '--check-isolated-script-worker-failure' }
         elseif ($case.ContainsKey('StaleBatch')) { '--check-isolated-script-stale-batch' }
         elseif ($case.ContainsKey('TruncatedBatch')) { '--check-isolated-script-truncated-batch' }
         elseif ($case.ContainsKey('ContextFault')) { "--check-isolated-script-$($case.ContextFault)" }
@@ -286,6 +288,7 @@ $results = foreach ($case in $catalog) {
     elseif ($case.ContainsKey('Isolated') -and -not $case.ContainsKey('Lifecycle')) {
         $successPattern = if ($case.ContainsKey('Watchdog')) { '(?m)^Live package watchdog stopped worker after one accepted snapshot\.\r?$' }
             elseif ($case.ContainsKey('WorkerExit')) { '(?m)^Live package worker exit preserved one accepted snapshot\.\r?$' }
+            elseif ($case.ContainsKey('WorkerFailure')) { '(?m)^Live package detected an abnormal worker exit and preserved one accepted snapshot\.\r?$' }
             elseif ($case.ContainsKey('StaleBatch')) { '(?m)^Live package rejected a stale batch and preserved one accepted snapshot\.\r?$' }
             elseif ($case.ContainsKey('TruncatedBatch')) { '(?m)^Live package rejected a truncated batch and preserved one accepted snapshot\.\r?$' }
             elseif ($case.ContainsKey('ContextFault')) {

@@ -850,7 +850,7 @@ The launcher passes the preconfigured Job in the Windows process creation attrib
 
 ## 123. M4 worker exit during a live update
 
-The package bridge treats end of stream before a scene batch as a terminal worker failure. It leaves the last published snapshot available and runs the normal Job and profile cleanup. The headless exit fixture checks this outcome after one accepted update. See [Integrated package watchdog check](m4-timers.md#integrated-package-watchdog-check).
+The package bridge treats end of stream before a scene batch as a terminal worker failure. The supervisor allows up to 50 ms to observe the process exit code before enforcing Job teardown. An observed nonzero code produces a separate early process failure diagnostic. A zero code or a process still running at the end of the wait retains the early channel closure diagnostic. Both paths preserve the last published snapshot and run Job, I/O and profile cleanup. See [Integrated package watchdog check](m4-timers.md#integrated-package-watchdog-check).
 
 ## 124. M4 stale live scene response
 

@@ -16,6 +16,7 @@ pub enum Lifecycle {
     Live,
     WatchdogCheck,
     WorkerExitCheck,
+    WorkerFailureCheck,
     StaleBatchCheck,
     TruncatedBatchCheck,
     WrongSessionCheck,
@@ -32,6 +33,7 @@ impl Lifecycle {
             Self::Live
                 | Self::WatchdogCheck
                 | Self::WorkerExitCheck
+                | Self::WorkerFailureCheck
                 | Self::StaleBatchCheck
                 | Self::TruncatedBatchCheck
                 | Self::WrongSessionCheck

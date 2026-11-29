@@ -24,6 +24,7 @@ use wallpaper_scene::{
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const RESPONSE_LIMIT: Duration = Duration::from_secs(8);
+const EARLY_EXIT_WAIT_MS: u32 = 50;
 const PACKAGE_WORKER_TIMEOUT: &str = "Package worker exchange timed out";
 const PACKAGE_WRITE_TIMEOUT: &str = "Package scene program write remained pending at the deadline";
 const WRITE_PENDING: u8 = 1;
@@ -260,6 +261,7 @@ fn supervise(
             Lifecycle::Live => "live-lifecycle-package",
             Lifecycle::WatchdogCheck => "live-lifecycle-watchdog-check",
             Lifecycle::WorkerExitCheck => "live-lifecycle-exit-check",
+            Lifecycle::WorkerFailureCheck => "live-lifecycle-failure-check",
             Lifecycle::StaleBatchCheck => "live-lifecycle-stale-check",
             Lifecycle::TruncatedBatchCheck => "live-lifecycle-truncated-check",
             Lifecycle::WrongSessionCheck => "live-lifecycle-wrong-session-check",
@@ -330,6 +332,13 @@ fn supervise(
     };
     let failure_detected = (package_mode && matches!(&response, Some(Err(_)))).then(Instant::now);
     drop(receiver);
+    let early_exit = if package_mode
+        && matches!(&response, Some(Err(error)) if error.to_string() == PACKAGE_WORKER_EOF)
+    {
+        sandbox.wait(EARLY_EXIT_WAIT_MS)
+    } else {
+        Ok(None)
+    };
     let exit = if matches!(response, Some(Ok(()))) {
         sandbox.wait(1000)
     } else {
@@ -363,6 +372,11 @@ fn supervise(
     let Some(response) = response else {
         return Ok(());
     };
+    if let Some(code) = early_exit?
+        && code != 0
+    {
+        return Err(format!("Package worker exited early with status {code}").into());
+    }
     response?;
     if exit? != Some(0) {
         return Err("Clock worker did not exit cleanly".into());
@@ -1308,6 +1322,10 @@ fn check_live_package_until(
         Lifecycle::WorkerExitCheck => Some((
             PACKAGE_WORKER_EOF,
             "Live package worker exit preserved one accepted snapshot.",
+        )),
+        Lifecycle::WorkerFailureCheck => Some((
+            "Package worker exited early with status 42",
+            "Live package detected an abnormal worker exit and preserved one accepted snapshot.",
         )),
         Lifecycle::StaleBatchCheck => Some((
             PACKAGE_WORKER_CONTEXT,

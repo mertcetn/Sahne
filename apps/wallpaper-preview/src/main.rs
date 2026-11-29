@@ -98,6 +98,9 @@ fn main() -> Result<()> {
         Some("--check-isolated-script-worker-exit") => {
             Some(script_package::Lifecycle::WorkerExitCheck)
         }
+        Some("--check-isolated-script-worker-failure") => {
+            Some(script_package::Lifecycle::WorkerFailureCheck)
+        }
         Some("--check-isolated-script-stale-batch") => {
             Some(script_package::Lifecycle::StaleBatchCheck)
         }
