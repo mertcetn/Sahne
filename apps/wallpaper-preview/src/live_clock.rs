@@ -327,6 +327,7 @@ fn supervise(
             }
         }
     };
+    let failure_detected = (package_mode && matches!(&response, Some(Err(_)))).then(Instant::now);
     drop(receiver);
     let exit = if matches!(response, Some(Ok(()))) {
         sandbox.wait(1000)
@@ -341,13 +342,22 @@ fn supervise(
         let _ = io_thread.join();
         return Err(error.into());
     }
+    let worker_stopped = Instant::now();
     let joined = io_thread
         .join()
         .map_err(|_| "Clock channel thread panicked");
+    let io_joined = Instant::now();
     sandbox.cleanup_profile()?;
     joined?;
     if package_mode {
         println!("Package worker profile cleanup verified.");
+    }
+    if let Some(detected) = failure_detected {
+        println!(
+            "Package failure containment: worker_stop_us={} io_join_us={}.",
+            (worker_stopped - detected).as_micros(),
+            (io_joined - detected).as_micros()
+        );
     }
     let Some(response) = response else {
         return Ok(());

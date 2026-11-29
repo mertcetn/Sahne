@@ -260,6 +260,7 @@ $results = foreach ($case in $catalog) {
         -PackageFolder $inputFolder -WorkingDirectory $repo -OutputDirectory (Join-Path $run "logs/$($case.Name)")
     $stdout = Read-SahneBoundedLog -Path $result.StdoutPath
     $stderr = Read-SahneBoundedLog -Path $result.StderrPath
+    $containment = $null
     $cleanupCount = [regex]::Matches($stdout, '(?m)^Package worker profile cleanup verified\.\r?$').Count
     $accepted = '(?m)^Live package transaction verified; scene changed=(true|false); worker cleaned up\.\r?$'
     $passed = $result.Completion -eq 'Exited' -and "$stdout$stderr" -notmatch 'private-fixture-error'
@@ -395,11 +396,24 @@ $results = foreach ($case in $catalog) {
         $passed = $passed -and $result.ExitCode -ne 0 -and $cleanupCount -eq $expectedCleanup -and
             $stdout -notmatch $accepted -and $stderr.Contains($expectedError)
     }
+    if ($case.ContainsKey('Watchdog') -or $case.ContainsKey('WriteStall')) {
+        $timing = [regex]::Matches($stdout, '(?m)^Package failure containment: worker_stop_us=([0-9]+) io_join_us=([0-9]+)\.\r?$')
+        $passed = $passed -and $timing.Count -eq 1
+        if ($timing.Count -eq 1) {
+            $containment = [pscustomobject]@{
+                WorkerStopMicroseconds = [long]$timing[0].Groups[1].Value
+                IoJoinMicroseconds = [long]$timing[0].Groups[2].Value
+            }
+            $passed = $passed -and $containment.WorkerStopMicroseconds -le $containment.IoJoinMicroseconds -and
+                $containment.IoJoinMicroseconds -le 1000000
+        }
+    }
     Write-Host "$($case.Name) passed=$passed ($($result.Completion), exit $($result.ExitCode))"
     [pscustomobject]@{
         Case = $case.Name
         Passed = $passed
         CleanupCount = $cleanupCount
+        FailureContainment = $containment
         Process = $result
     }
 }
