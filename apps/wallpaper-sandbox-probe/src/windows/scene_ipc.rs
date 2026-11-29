@@ -29,6 +29,7 @@ pub enum Mode {
     LiveLifecycleWrongSession,
     LiveLifecycleSkippedSequence,
     LiveLifecycleWrongMessage,
+    LiveLifecycleOversizedResponse,
     Timer,
     RegisteredTimer,
     Utc,
@@ -51,6 +52,7 @@ impl Mode {
             "live-lifecycle-wrong-session-check" => Some(Self::LiveLifecycleWrongSession),
             "live-lifecycle-skipped-sequence-check" => Some(Self::LiveLifecycleSkippedSequence),
             "live-lifecycle-wrong-message-check" => Some(Self::LiveLifecycleWrongMessage),
+            "live-lifecycle-oversized-response-check" => Some(Self::LiveLifecycleOversizedResponse),
             "scene-timer" => Some(Self::Timer),
             "scene-timer-registration" => Some(Self::RegisteredTimer),
             "preview-clock-utc" => Some(Self::Utc),
@@ -80,6 +82,7 @@ impl Mode {
                 | Self::LiveLifecycleWrongSession
                 | Self::LiveLifecycleSkippedSequence
                 | Self::LiveLifecycleWrongMessage
+                | Self::LiveLifecycleOversizedResponse
         )
     }
 
@@ -817,6 +820,14 @@ pub fn worker(
                         },
                     )?;
                     return Ok(());
+                }
+                Mode::LiveLifecycleOversizedResponse => {
+                    let length = wallpaper_protocol::MAX_FRAME_BYTES as u32 + 1;
+                    output.write_all(&length.to_le_bytes())?;
+                    output.flush()?;
+                    // Keep the pipe open so rejection cannot be mistaken for EOF.
+                    std::thread::sleep(Duration::from_secs(15));
+                    return Err("Oversized response fixture reached its fallback deadline".into());
                 }
                 Mode::LiveLifecycleWrongMessage => {
                     // A fixed burst fits in the pipe. Keep it open so the host must

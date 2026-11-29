@@ -122,7 +122,7 @@ $catalog = @(
     @{ Name = 'isolated-script-stale-batch'; Isolated = $true; StaleBatch = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
     @{ Name = 'isolated-script-truncated-batch'; Isolated = $true; TruncatedBatch = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
 )
-foreach ($fault in @('wrong-session', 'skipped-sequence', 'wrong-message')) {
+foreach ($fault in @('wrong-session', 'skipped-sequence', 'wrong-message', 'oversized-response')) {
     $catalog += @{
         Name = "isolated-script-$fault"
         Isolated = $true
@@ -292,6 +292,9 @@ $results = foreach ($case in $catalog) {
                 if ($case.ContextFault -eq 'wrong-message') {
                     '(?m)^Live package rejected the unexpected message and preserved one accepted snapshot\.\r?$'
                 }
+                elseif ($case.ContextFault -eq 'oversized-response') {
+                    '(?m)^Live package rejected the oversized response and preserved one accepted snapshot\.\r?$'
+                }
                 else { '(?m)^Live package rejected the invalid context and preserved one accepted snapshot\.\r?$' }
             }
             elseif ($case.ContainsKey('AckPressure')) { '(?m)^Live package ACK pressure verified: (?<revisions>[0-9]+) revisions\.\r?$' }
@@ -396,7 +399,8 @@ $results = foreach ($case in $catalog) {
         $passed = $passed -and $result.ExitCode -ne 0 -and $cleanupCount -eq $expectedCleanup -and
             $stdout -notmatch $accepted -and $stderr.Contains($expectedError)
     }
-    if ($case.ContainsKey('Watchdog') -or $case.ContainsKey('WriteStall')) {
+    if ($case.ContainsKey('Watchdog') -or $case.ContainsKey('WriteStall') -or
+        ($case.ContainsKey('ContextFault') -and $case.ContextFault -eq 'oversized-response')) {
         $timing = [regex]::Matches($stdout, '(?m)^Package failure containment: worker_stop_us=([0-9]+) io_join_us=([0-9]+)\.\r?$')
         $passed = $passed -and $timing.Count -eq 1
         if ($timing.Count -eq 1) {

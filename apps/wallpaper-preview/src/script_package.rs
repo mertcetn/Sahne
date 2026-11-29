@@ -21,6 +21,7 @@ pub enum Lifecycle {
     WrongSessionCheck,
     SkippedSequenceCheck,
     WrongMessageCheck,
+    OversizedResponseCheck,
     WriteStallCheck,
 }
 
@@ -36,6 +37,7 @@ impl Lifecycle {
                 | Self::WrongSessionCheck
                 | Self::SkippedSequenceCheck
                 | Self::WrongMessageCheck
+                | Self::OversizedResponseCheck
         )
     }
 }

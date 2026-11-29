@@ -265,6 +265,7 @@ fn supervise(
             Lifecycle::WrongSessionCheck => "live-lifecycle-wrong-session-check",
             Lifecycle::SkippedSequenceCheck => "live-lifecycle-skipped-sequence-check",
             Lifecycle::WrongMessageCheck => "live-lifecycle-wrong-message-check",
+            Lifecycle::OversizedResponseCheck => "live-lifecycle-oversized-response-check",
             Lifecycle::WriteStallCheck => "package-write-stall-check",
         }
     } else {
@@ -1323,6 +1324,10 @@ fn check_live_package_until(
         Lifecycle::WrongMessageCheck => Some((
             PACKAGE_WORKER_WRONG_MESSAGE,
             "Live package rejected the unexpected message and preserved one accepted snapshot.",
+        )),
+        Lifecycle::OversizedResponseCheck => Some((
+            "Invalid IPC frame: frame length outside bounds",
+            "Live package rejected the oversized response and preserved one accepted snapshot.",
         )),
         _ => None,
     };

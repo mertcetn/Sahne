@@ -329,6 +329,7 @@ fn worker(args: &[String]) -> Result<()> {
         | "live-lifecycle-wrong-session-check"
         | "live-lifecycle-skipped-sequence-check"
         | "live-lifecycle-wrong-message-check"
+        | "live-lifecycle-oversized-response-check"
         | "scene-timer"
         | "scene-timer-registration"
         | "preview-clock-utc"

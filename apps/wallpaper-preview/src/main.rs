@@ -89,6 +89,9 @@ fn main() -> Result<()> {
         Some("--check-isolated-script-wrong-message") => {
             Some(script_package::Lifecycle::WrongMessageCheck)
         }
+        Some("--check-isolated-script-oversized-response") => {
+            Some(script_package::Lifecycle::OversizedResponseCheck)
+        }
         Some("--check-isolated-script-worker-timeout") => {
             Some(script_package::Lifecycle::WatchdogCheck)
         }
