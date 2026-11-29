@@ -689,6 +689,27 @@ impl PackageTimerQueue {
         }
         Ok(())
     }
+
+    fn pending_ids(&self, handles: &[u8]) -> WorkerResult<Vec<TimerId>> {
+        handles
+            .iter()
+            .map(|&handle| {
+                self.pending
+                    .iter()
+                    .find_map(|(&id, (body, _))| {
+                        (*body == Body::LiveTimerTick { handle }).then_some(id)
+                    })
+                    .ok_or_else(|| "Unknown pending package timer handle".into())
+            })
+            .collect()
+    }
+
+    fn cancel_pending(&mut self, ids: Vec<TimerId>) {
+        for id in ids {
+            self.timers.cancel(id);
+            self.pending.remove(&id);
+        }
+    }
 }
 
 fn wait_package_tick(
@@ -825,8 +846,18 @@ fn accept_package_response(
     sequence: u64,
     base: u64,
     live: bool,
-) -> WorkerResult<(Message, bool, bool)> {
+    queue: Option<&PackageTimerQueue>,
+) -> WorkerResult<(Message, bool, bool, Vec<TimerId>)> {
     let mut batch = read_package_response(output, session, sequence, base)?;
+    let pending = if let Body::CancelPendingTimers(handles) = &batch.body {
+        let ids = queue
+            .ok_or(PACKAGE_WORKER_WRONG_MESSAGE)?
+            .pending_ids(handles)?;
+        batch = read_package_response(output, session, sequence, base)?;
+        ids
+    } else {
+        Vec::new()
+    };
     let cancelled = live && batch.body == Body::CancelInterval;
     if cancelled {
         batch = read_package_response(output, session, sequence, base)?;
@@ -838,11 +869,16 @@ fn accept_package_response(
         Body::Reject {
             code: SCRIPT_FAILURE_CODE,
             ..
-        } => true,
+        } if pending.is_empty() => true,
         Body::SceneBatch { .. } => false,
         _ => return Err(PACKAGE_WORKER_WRONG_MESSAGE.into()),
     };
-    Ok((accept_scene_batch(host, batch), worker_rejected, cancelled))
+    Ok((
+        accept_scene_batch(host, batch),
+        worker_rejected,
+        cancelled,
+        pending,
+    ))
 }
 
 fn exchange_package(
@@ -939,8 +975,15 @@ fn exchange_package(
             }
             Some(dispatched)
         };
-        let (ack, worker_rejected, cancelled) =
-            accept_package_response(&mut output, &mut host, session, sequence, base, live)?;
+        let (ack, worker_rejected, cancelled, pending) = accept_package_response(
+            &mut output,
+            &mut host,
+            session,
+            sequence,
+            base,
+            live,
+            (live && dispatched.is_some()).then_some(&queue),
+        )?;
         if ack
             != frame(
                 session,
@@ -970,6 +1013,7 @@ fn exchange_package(
             return Err("Package scene batch rejected".into());
         }
         send(&mut input, ack)?;
+        queue.cancel_pending(pending);
         if dispatched.is_some() && !live {
             println!("Host acknowledged scheduled package revision {sequence}.");
         }
@@ -1096,16 +1140,47 @@ mod package_transport_tests {
         let mut first = Vec::new();
         write_frame(&mut first, &batch(session, 1, 0, "12:34")).unwrap();
         let result =
-            accept_package_response(&mut first.as_slice(), &mut host, session, 1, 0, true).unwrap();
+            accept_package_response(&mut first.as_slice(), &mut host, session, 1, 0, true, None)
+                .unwrap();
         assert_eq!(
             result,
             (
                 frame(session, 1, 0, Body::SceneAck { revision: 1 }),
                 false,
-                false
+                false,
+                Vec::new()
             )
         );
         let accepted = host.snapshot_after(None).unwrap();
+        let mut queue = PackageTimerQueue::new(Instant::now());
+        queue
+            .arm(
+                Instant::now(),
+                (Body::LiveTimerTick { handle: 2 }, Duration::from_millis(32)),
+            )
+            .unwrap();
+        let mut wire = Vec::new();
+        write_frame(
+            &mut wire,
+            &frame(session, 2, 1, Body::CancelPendingTimers(vec![2, 3])),
+        )
+        .unwrap();
+        write_frame(&mut wire, &batch(session, 2, 1, "12:35")).unwrap();
+        assert!(
+            accept_package_response(
+                &mut wire.as_slice(),
+                &mut host,
+                session,
+                2,
+                1,
+                true,
+                Some(&queue)
+            )
+            .is_err()
+        );
+        assert_eq!(queue.pending.len(), 1);
+        assert_eq!(host.revision(), 1);
+        assert!(host.snapshot_after(Some(accepted.key)).is_none());
         for invalid in [
             batch(session + 1, 2, 1, "12:35"),
             batch(session, 1, 1, "12:35"),
@@ -1117,7 +1192,7 @@ mod package_transport_tests {
             let mut wire = Vec::new();
             write_frame(&mut wire, &invalid).unwrap();
             assert!(
-                accept_package_response(&mut wire.as_slice(), &mut host, session, 2, 1, true)
+                accept_package_response(&mut wire.as_slice(), &mut host, session, 2, 1, true, None)
                     .is_err()
             );
             assert_eq!(host.revision(), 1);
@@ -1127,8 +1202,16 @@ mod package_transport_tests {
         write_frame(&mut incomplete, &batch(session, 2, 1, "12:35")).unwrap();
         incomplete.pop();
         assert!(
-            accept_package_response(&mut incomplete.as_slice(), &mut host, session, 2, 1, true)
-                .is_err()
+            accept_package_response(
+                &mut incomplete.as_slice(),
+                &mut host,
+                session,
+                2,
+                1,
+                true,
+                None
+            )
+            .is_err()
         );
         assert_eq!(host.revision(), 1);
         assert!(host.snapshot_after(Some(accepted.key)).is_none());

@@ -947,6 +947,19 @@ pub fn worker(
                 .as_mut()
                 .is_some_and(|callbacks| callbacks.retire_timer(handle))
         });
+        let pending_cancellations = local_callbacks.as_ref().map_or_else(Vec::new, |callbacks| {
+            callbacks.pending_timer_cancellations()
+        });
+        if !pending_cancellations.is_empty() {
+            send(
+                output,
+                update_message(
+                    session,
+                    sequence,
+                    Body::CancelPendingTimers(pending_cancellations.clone()),
+                ),
+            )?;
+        }
         if cancelled {
             send(
                 output,
@@ -958,6 +971,9 @@ pub fn worker(
         let ack = read_frame(input)?.ok_or(MissingFrame("scene acknowledgement"))?;
         if ack != update_message(session, sequence, Body::SceneAck { revision: sequence }) {
             return Err("Worker did not receive the expected scene acknowledgement".into());
+        }
+        if let Some(callbacks) = local_callbacks.as_mut() {
+            callbacks.remove_pending_timers(pending_cancellations);
         }
         if cancelled
             && local_callbacks

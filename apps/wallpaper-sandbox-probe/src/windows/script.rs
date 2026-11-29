@@ -50,6 +50,8 @@ struct RegisteredTimer {
 struct LiveIntervalControl {
     active_interval: Cell<Option<u8>>,
     cancelled: Cell<bool>,
+    cancellable_timeouts: Cell<u64>,
+    cancelled_timeouts: Cell<u64>,
 }
 
 fn load_live_package<'js>(
@@ -102,25 +104,37 @@ fn load_live_package<'js>(
     let clear_timeout = {
         let registration = Rc::clone(&registration);
         let setup_open = Rc::clone(&setup_open);
+        let control = Rc::clone(control);
         Function::new(
             ctx.clone(),
             move |handle: Value<'js>| -> rquickjs::Result<()> {
-                if setup_open.get()
-                    && let Some(number) = handle.as_number()
+                if let Some(number) = handle.as_number()
+                    && (1.0..=64.0).contains(&number)
+                    && number.fract() == 0.0
                 {
                     let id = number as u8;
-                    let mut registration = registration.borrow_mut();
-                    if f64::from(id) == number
-                        && registration.get(&id).is_some_and(|timer| timer.one_shot)
-                    {
-                        registration.remove(&id);
-                        return Ok(());
+                    if setup_open.get() {
+                        let mut registration = registration.borrow_mut();
+                        if registration.get(&id).is_some_and(|timer| timer.one_shot) {
+                            registration.remove(&id);
+                            return Ok(());
+                        }
+                    } else {
+                        let bit = 1_u64 << (id - 1);
+                        if control.cancellable_timeouts.get() & bit != 0
+                            && control.cancelled_timeouts.get() & bit == 0
+                        {
+                            control
+                                .cancelled_timeouts
+                                .set(control.cancelled_timeouts.get() | bit);
+                            return Ok(());
+                        }
                     }
                 }
                 Err(Error::new_from_js_message(
                     "timeout",
                     "cancellation",
-                    "Expected the active timeout handle during setup",
+                    "Expected a pending timeout handle during setup or a timer callback",
                 ))
             },
         )?
@@ -150,7 +164,9 @@ fn load_live_package<'js>(
     let timers = std::mem::take(&mut *registration.borrow_mut());
     globals.remove("setInterval")?;
     globals.remove("setTimeout")?;
-    globals.remove("clearTimeout")?;
+    if timers.values().all(|timer| !timer.one_shot) {
+        globals.remove("clearTimeout")?;
+    }
     let callbacks = callbacks?;
     if timers.values().all(|timer| timer.one_shot) {
         globals.remove("clearInterval")?;
@@ -485,12 +501,38 @@ impl RetainedCallbacks {
             .get(&handle)
             .ok_or("Unknown package timer handle")?;
         interval.cancelled.set(false);
+        interval.cancelled_timeouts.set(0);
+        let cancellable = self
+            .timers
+            .iter()
+            .filter(|&(&id, timer)| id != handle && timer.one_shot)
+            .fold(0, |mask, (&id, _)| mask | (1_u64 << (id - 1)));
+        interval.cancellable_timeouts.set(cancellable);
         interval
             .active_interval
             .set((!timer.one_shot).then_some(handle));
         let result = self.run_tick(&timer.callback, bindings, display_time);
         interval.active_interval.set(None);
+        interval.cancellable_timeouts.set(0);
         result
+    }
+
+    pub fn pending_timer_cancellations(&self) -> Vec<u8> {
+        let mask = self
+            .interval
+            .as_ref()
+            .map_or(0, |control| control.cancelled_timeouts.get());
+        self.timers
+            .keys()
+            .copied()
+            .filter(|id| mask & (1_u64 << (id - 1)) != 0)
+            .collect()
+    }
+
+    pub fn remove_pending_timers(&mut self, handles: Vec<u8>) {
+        for handle in handles {
+            self.timers.remove(&handle);
+        }
     }
 
     pub fn retire_timer(&mut self, handle: u8) -> bool {
