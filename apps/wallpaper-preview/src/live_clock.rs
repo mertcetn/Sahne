@@ -1116,7 +1116,7 @@ mod package_transport_tests {
     }
 
     #[test]
-    fn package_bridge_rejects_wrong_context_and_truncation_after_an_accepted_update() {
+    fn package_bridge_preserves_an_accepted_update_on_invalid_responses() {
         let session = 7;
         let mut host = HostScene::new(
             clock::initial_scene().unwrap(),
@@ -1198,6 +1198,18 @@ mod package_transport_tests {
             assert_eq!(host.revision(), 1);
             assert!(host.snapshot_after(Some(accepted.key)).is_none());
         }
+        let oversized = (wallpaper_protocol::MAX_FRAME_BYTES as u32 + 1).to_le_bytes();
+        let mut input = oversized.as_slice();
+        let error =
+            accept_package_response(&mut input, &mut host, session, 2, 1, true, None).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<wallpaper_protocol::Error>(),
+            Some(wallpaper_protocol::Error::Invalid(
+                "frame length outside bounds"
+            ))
+        ));
+        assert_eq!(host.revision(), 1);
+        assert!(host.snapshot_after(Some(accepted.key)).is_none());
         let mut incomplete = Vec::new();
         write_frame(&mut incomplete, &batch(session, 2, 1, "12:35")).unwrap();
         incomplete.pop();

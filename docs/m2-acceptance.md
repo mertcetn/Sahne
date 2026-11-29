@@ -51,13 +51,14 @@ Known dependency findings, including QuickJS source/maintenance uncertainty and 
 
 ## M4 integrated evidence checkpoint
 
-Reviewed November 26, 2026. The Windows headless package regression passed 34 local cases. Its results cover the development paths below. The G2 gate stays open.
+Reviewed November 29, 2026. The Windows headless package regression passed 102 local cases using the existing release binaries. The table records the evidence for the trusted development package path and the open work for integrated G2. Local report: `target/script-preview-validation/35a48a810b3649be944a247a02e5f14f/summary.json`.
 
 | Area | Evidence | Remaining verification |
 | --- | --- | --- |
-| Native intake | The restricted helper checks the manifest, compiles flat HTML/CSS and decodes supported PNGs. The host validates returned scene and pixel data. The [isolated script preview](m4-scene-transactions.md#isolated-script-package-preview) also verifies bindings before starting a separate execution worker. The isolated live mode was visually verified on the Windows desktop. | Custom font processing, broader input handling and visual coverage of other isolated script display modes remain pending. |
-| Live transactions | The preview accepts bounded script updates and retains the accepted revision after callback or scene rejection. | Run the transport failure suite through the integrated path, including stale/reordered frames and independent deadline and cleanup cases. |
-| Callback limits | Promise and DOM limits, staged edit limits, callback deadline, and pause/resume have local AppContainer evidence. | Broader callback and resource failure coverage, including host-death cleanup and OS isolation review. |
+| Native intake | The restricted helper validates the manifest, compiles flat HTML/CSS and decodes supported PNGs. The host independently validates the scene and pixels. The current corpus covers missing and malformed PNGs, the PNG width boundary, stylesheet count and byte budgets, and rejection of package-defined fonts. | Define and verify the accepted untrusted input scope. Formats outside that scope require their own validation and isolated processing before acceptance. |
+| Live transactions and transport | The preview preserves the last accepted scene on stale, skipped, unexpected and truncated responses. Tests also cover blocked program writes, a burst of unexpected responses, and 128 acknowledged updates. | Compare the fixed failure suite with the integrated entry point and account for the remaining process-level failure cases. |
+| Callback limits and lifecycle | Promise, DOM, edit, deadline, heap and stack tests run through AppContainer. Windows desktop checks cover timers, cancellation and pause/resume. | Verify the adapter and limits on the path selected for untrusted packages. |
+| Process exit and cleanup | The integrated watchdog stops a stalled worker. A separate abrupt-host-exit test observed worker termination and recovery of the owned profile on the next launch. | Complete the profile registry/hive audit and the broader allowed-read, broker and OS isolation review. |
 
 See [Windows AppContainer intake check](m3-manifest.md#windows-appcontainer-intake-check), [integrated script regression](m4-scene-transactions.md#integrated-script-preview-regression), and [live trusted package lifecycle](m4-timers.md#live-trusted-package-lifecycle-preview).
 
@@ -66,6 +67,8 @@ On November 29, 2026, the Windows default AppContainer probe suite passed all 50
 The [M4 advisory refresh](m2-js-dependencies.md#m4-advisory-refresh) checked all 243 locked crates.io versions and the embedded engine's upstream advisories. It confirmed the existing renderer findings and the need to retain the G2 decision until the remaining source and isolation work is complete.
 
 The preview's package response reader has a local byte-stream regression after the host has accepted revision 1. Responses with a different session, repeated or skipped sequence, stale base revision, unexpected message kind or truncated frame fail without changing the accepted revision or snapshot. Real AppContainer fixtures cover a different session, skipped sequence, unexpected message kind, a repeated batch with its original base revision and an incomplete response payload.
+
+The same preview regression checks an oversized frame prefix. The reader returns the frame length error without requesting a payload and preserves revision 1 and its snapshot. This check exercises the package response handler with an in-memory stream. The fixed Windows probe supplies separate process-level evidence for oversized frames.
 
 The November 27, 2026 run passed all 55 package cases, including the three real-process response context cases. Each preserved the first snapshot and verified both profile cleanups. Integrated pressure and acknowledgement traffic remain open. Local report: `target/script-preview-validation/753e1278ce2746b9a4ac7e26a8eb8232/summary.json`.
 
