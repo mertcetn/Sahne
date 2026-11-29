@@ -55,6 +55,8 @@ Reviewed November 29, 2026. The Windows headless package regression passed 102 l
 
 New runs of `tools/test-script-preview.ps1` record the checkout revision, working tree status, build reuse flag and SHA256 hashes of the preview and worker in `provenance.json` beside `summary.json`. With `-SkipBuild`, the revision identifies the checkout used to run the tests. The hashes identify the existing binaries used by that run.
 
+For a focused check, run `pwsh -NoProfile -File tools/test-script-preview.ps1 -SkipBuild -Cases intake-missing-image`. In an existing PowerShell session, pass multiple case names as an array. Omit `-Cases` for the full suite. The provenance report records the selected names and whether the full suite ran. The summary remains a JSON array even for a single result.
+
 | Area | Evidence | Remaining verification |
 | --- | --- | --- |
 | Native intake | The restricted helper validates the manifest, compiles flat HTML/CSS and decodes supported PNGs. The host independently validates the scene and pixels. The current corpus covers missing and malformed PNGs, the PNG width boundary, stylesheet count and byte budgets, and rejection of package-defined fonts. | Define and verify the accepted untrusted input scope. Formats outside that scope require their own validation and isolated processing before acceptance. |

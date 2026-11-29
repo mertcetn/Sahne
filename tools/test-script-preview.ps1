@@ -1,5 +1,8 @@
 #Requires -Version 7.0
-param([switch] $SkipBuild)
+param(
+    [switch] $SkipBuild,
+    [string[]] $Cases
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -16,27 +19,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not identify the validation source revis
 $workingTree = git -C $repo status --porcelain
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify the validation working tree state' }
 
-if (-not $SkipBuild) {
-    Push-Location $repo
-    try {
-        cargo build --release -p wallpaper-preview -p wallpaper-sandbox-probe --locked
-        if ($LASTEXITCODE -ne 0) { throw 'Script preview release build failed' }
-    }
-    finally { Pop-Location }
-}
-foreach ($binary in @($preview, $worker)) {
-    if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw "Missing binary $binary" }
-}
-$provenance = [ordered]@{
-    SchemaVersion = 1
-    SourceRevision = $revision
-    DirtyWorktree = [bool]$workingTree
-    ReusedBinaries = $SkipBuild.IsPresent
-    PreviewSha256 = (Get-FileHash -LiteralPath $preview -Algorithm SHA256).Hash.ToLowerInvariant()
-    WorkerSha256 = (Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash.ToLowerInvariant()
-}
-
-$cases = @(
+$catalog = @(
     @{ Name = 'changed'; Changed = 'true'; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
     @{ Name = 'unchanged'; Changed = 'false'; Script = '(document) => { document.getElementById("status").textContent = "Ready"; }' }
     @{ Name = 'promise-edit'; Changed = 'true'; Script = '(document) => Promise.resolve().then(() => { document.getElementById("status").textContent = "Updated"; })' }
@@ -140,7 +123,7 @@ $cases = @(
     @{ Name = 'isolated-script-truncated-batch'; Isolated = $true; TruncatedBatch = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
 )
 foreach ($fault in @('wrong-session', 'skipped-sequence', 'wrong-message')) {
-    $cases += @{
+    $catalog += @{
         Name = "isolated-script-$fault"
         Isolated = $true
         ContextFault = $fault
@@ -148,10 +131,41 @@ foreach ($fault in @('wrong-session', 'skipped-sequence', 'wrong-message')) {
     }
 }
 $manifest = '{"formatVersion":1,"apiVersion":1,"id":"probe.integration","name":"Script preview validation","entry":"index.html","script":"update.js","permissions":[],"preferredFps":30}'
+$fullSuite = -not $PSBoundParameters.ContainsKey('Cases')
+if (-not $fullSuite) {
+    if (-not $Cases -or @($Cases | Sort-Object -Unique).Count -ne $Cases.Count) {
+        throw 'Supply at least one case name with no duplicates'
+    }
+    foreach ($name in $Cases) {
+        if ($name -notin $catalog.Name) { throw "Unknown script preview case: $name" }
+    }
+    $catalog = @($catalog | Where-Object { $_.Name -in $Cases })
+}
+if (-not $SkipBuild) {
+    Push-Location $repo
+    try {
+        cargo build --release -p wallpaper-preview -p wallpaper-sandbox-probe --locked
+        if ($LASTEXITCODE -ne 0) { throw 'Script preview release build failed' }
+    }
+    finally { Pop-Location }
+}
+foreach ($binary in @($preview, $worker)) {
+    if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw "Missing binary $binary" }
+}
+$provenance = [ordered]@{
+    SchemaVersion = 1
+    SourceRevision = $revision
+    DirtyWorktree = [bool]$workingTree
+    ReusedBinaries = $SkipBuild.IsPresent
+    FullSuite = $fullSuite
+    Cases = @($catalog.Name)
+    PreviewSha256 = (Get-FileHash -LiteralPath $preview -Algorithm SHA256).Hash.ToLowerInvariant()
+    WorkerSha256 = (Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash.ToLowerInvariant()
+}
 New-Item -ItemType Directory -Path $run | Out-Null
 $provenance | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'provenance.json')
 Write-Host "Script preview validation reports in $run"
-$results = foreach ($case in $cases) {
+$results = foreach ($case in $catalog) {
     $inputFolder = Join-Path $packages $case.Name
     New-Item -ItemType Directory -Path $inputFolder -Force | Out-Null
     $manifestSource = if ($case.ContainsKey('Manifest')) { $case.Manifest } else { $manifest }
@@ -389,5 +403,5 @@ $results = foreach ($case in $cases) {
         Process = $result
     }
 }
-$results | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $run 'summary.json')
+ConvertTo-Json -InputObject @($results) -Depth 4 | Set-Content -LiteralPath (Join-Path $run 'summary.json')
 if ($results.Passed -contains $false) { throw 'Script preview validation failed. See the per-case logs.' }
