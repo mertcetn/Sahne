@@ -123,6 +123,7 @@ $catalog = @(
     @{ Name = 'isolated-script-worker-timeout'; Isolated = $true; Watchdog = $true; Script = '({ intervalMs: 32, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
     @{ Name = 'isolated-script-worker-exit'; Isolated = $true; WorkerExit = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
     @{ Name = 'isolated-script-worker-failure'; Isolated = $true; WorkerFailure = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
+    @{ Name = 'isolated-script-worker-failure-with-png'; Isolated = $true; WorkerFailure = $true; Image = 'valid'; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("title").textContent = "Accepted"; } })' }
     @{ Name = 'isolated-script-stale-batch'; Isolated = $true; StaleBatch = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
     @{ Name = 'isolated-script-truncated-batch'; Isolated = $true; TruncatedBatch = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
 )
@@ -428,7 +429,7 @@ $results = foreach ($case in $catalog) {
                 $containment.IoJoinMicroseconds -le 1000000
         }
     }
-    if ($case.ContainsKey('OneShotTimer') -and $case.ContainsKey('Image')) {
+    if (($case.ContainsKey('OneShotTimer') -or $case.ContainsKey('WorkerFailure')) -and $case.ContainsKey('Image')) {
         $passed = $passed -and $stdout.Contains('Live package snapshot retained validated image assets.')
     }
     Write-Host "$($case.Name) passed=$passed ($($result.Completion), exit $($result.ExitCode))"
