@@ -136,6 +136,8 @@ The codec rejects handles outside 1 through 64 and readiness delays outside 16 t
 
 The multi-timer package regression covered two independently cancelled intervals and a mixed interval and timeout. Each fixture accepted two distinct snapshots. The second callback checked the first callback's acknowledged text, and both AppContainer profiles were cleaned up after the last timer. All 93 package cases passed. Local report: `target/script-preview-validation/8bf5d16fa0a74659a801a4c8a56d2ee5/summary.json`.
 
+On November 29, 2026, the user confirmed that the mixed interval and timeout package's final text remained visible behind the Windows desktop icons. The preview log showed two accepted snapshots, normal worker completion and both AppContainer profile cleanups. Local evidence: `target/multiple-timer-visual/83e73b1186754fd8934e70f3fd217045/desktop.stdout.log` and `desktop.stderr.log`.
+
 The preview uses the existing Windows session, display and power notifications and the window's minimized state. It sends pause and resume between acknowledged updates. Acknowledged pause stops new ticks. After resume, the host waits for a new interval before dispatching the next tick. If the worker fails, the preview retains the last accepted scene. Windows session messages are documented by [Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/termserv/wm-wtssession-change).
 
 The live preview logs the first eight presented frames, accepted snapshots and lifecycle acknowledgements in each category. The exit summary reports the totals observed by the preview, and terminal worker failures still appear in the log. Snapshot and acknowledgement totals count events received by the preview from the worker bridge's latest-value mailbox.
