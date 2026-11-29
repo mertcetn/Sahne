@@ -68,6 +68,8 @@ $cases = @(
     @{ Name = 'intake-image-width-over-limit'; Intake = $true; Image = 'valid'; ImageBytes = 'iVBORw0KGgoAAAANSUhEUgAAEAEAAAABCAYAAACx4wBCAAAAJ0lEQVR4nO3BMQEAAADCoPVPbQ0PoAAAAAAAAAAAAAAAAAAAAIAeDEAFAAGMWrldAAAAAElFTkSuQmCC'; Reject = 'compilation' }
     @{ Name = 'intake-html-over-limit'; Intake = $true; Script = '() => {}'; HtmlBytes = (1024 * 1024) + 1; Reject = 'compilation' }
     @{ Name = 'intake-html-at-limit'; Intake = $true; Script = '() => {}'; HtmlBytes = 1024 * 1024 }
+    @{ Name = 'intake-css-total-at-limit'; Intake = $true; Script = '() => {}'; CssTotalBytes = 1024 * 1024 }
+    @{ Name = 'intake-css-total-over-limit'; Intake = $true; Script = '() => {}'; CssTotalBytes = (1024 * 1024) + 1; Reject = 'compilation' }
     @{ Name = 'isolated-script-changed'; Isolated = $true; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
     @{ Name = 'isolated-script-no-module-loader'; Isolated = $true; ModuleSource = 'export const value = 1;'; Script = '(document) => import("./fixture-module.js").then(() => { throw new Error("private-fixture-error"); }, () => { document.getElementById("status").textContent = "Updated"; })' }
     @{ Name = 'isolated-script-source-at-limit'; Isolated = $true; ScriptBytes = 32 * 1024; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
@@ -145,6 +147,13 @@ $results = foreach ($case in $cases) {
     if ($case.ContainsKey('Css')) {
         [IO.File]::WriteAllText((Join-Path $inputFolder 'index.html'), '<link rel="stylesheet" href="style.css"><span id="status">Ready</span>')
         [IO.File]::WriteAllText((Join-Path $inputFolder 'style.css'), $case.Css)
+    }
+    if ($case.ContainsKey('CssTotalBytes')) {
+        [IO.File]::WriteAllText((Join-Path $inputFolder 'index.html'), '<link rel="stylesheet" href="first.css"><link rel="stylesheet" href="second.css"><span id="status">Ready</span>')
+        $rule = '#status {width:400px;height:24px}'
+        $firstBytes = 512 * 1024
+        [IO.File]::WriteAllText((Join-Path $inputFolder 'first.css'), $rule + (' ' * ($firstBytes - $rule.Length)))
+        [IO.File]::WriteAllText((Join-Path $inputFolder 'second.css'), ' ' * ($case.CssTotalBytes - $firstBytes))
     }
     if ($case.ContainsKey('Font')) {
         Copy-Item -LiteralPath (Join-Path $repo 'assets/fonts/NotoSans.ttf') -Destination (Join-Path $inputFolder 'fixture.ttf')

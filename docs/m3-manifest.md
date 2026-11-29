@@ -70,6 +70,8 @@ The headless command captures the folder in the host. AppContainer validates the
 
 The Windows regression also checks the compiler's 1 MiB HTML source limit through the actual intake pipe. It sends valid HTML padded with spaces to one byte over the limit, expects compilation rejection and verified profile cleanup, then sends the same source padded to exactly the limit in a fresh helper and expects success. The November 26, 2026 run passed all 16 cases. Local report: `target/script-preview-validation/ed3ea19a83ca47adb6acdfe3061d1c81/summary.json`.
 
+The stylesheet regression checks the 1 MiB aggregate budget with two referenced files. At exactly 1 MiB, the helper compiled the package and the host independently validated the flat scene. Adding one byte to the second stylesheet triggered compilation rejection. Both cases verified AppContainer helper profile cleanup. Local report: `target/script-preview-validation/efbde00a3fce47f99ec1afacb61ee2da/summary.json`.
+
 ### Windows sandboxed package preview
 
 ```powershell
