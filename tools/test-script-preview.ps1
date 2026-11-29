@@ -11,6 +11,10 @@ $run = Join-Path $repo "target/script-preview-validation/$([guid]::NewGuid().ToS
 $packages = Join-Path $run 'packages'
 $preview = Join-Path $repo 'target/release/wallpaper-preview.exe'
 $worker = Join-Path $repo 'target/release/wallpaper-sandbox-probe.exe'
+$revision = git -C $repo rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Could not identify the validation source revision' }
+$workingTree = git -C $repo status --porcelain
+if ($LASTEXITCODE -ne 0) { throw 'Could not identify the validation working tree state' }
 
 if (-not $SkipBuild) {
     Push-Location $repo
@@ -22,6 +26,14 @@ if (-not $SkipBuild) {
 }
 foreach ($binary in @($preview, $worker)) {
     if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw "Missing binary $binary" }
+}
+$provenance = [ordered]@{
+    SchemaVersion = 1
+    SourceRevision = $revision
+    DirtyWorktree = [bool]$workingTree
+    ReusedBinaries = $SkipBuild.IsPresent
+    PreviewSha256 = (Get-FileHash -LiteralPath $preview -Algorithm SHA256).Hash.ToLowerInvariant()
+    WorkerSha256 = (Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
 $cases = @(
@@ -136,6 +148,8 @@ foreach ($fault in @('wrong-session', 'skipped-sequence', 'wrong-message')) {
     }
 }
 $manifest = '{"formatVersion":1,"apiVersion":1,"id":"probe.integration","name":"Script preview validation","entry":"index.html","script":"update.js","permissions":[],"preferredFps":30}'
+New-Item -ItemType Directory -Path $run | Out-Null
+$provenance | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'provenance.json')
 Write-Host "Script preview validation reports in $run"
 $results = foreach ($case in $cases) {
     $inputFolder = Join-Path $packages $case.Name

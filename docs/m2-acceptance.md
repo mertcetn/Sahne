@@ -53,6 +53,8 @@ Known dependency findings, including QuickJS source/maintenance uncertainty and 
 
 Reviewed November 29, 2026. The Windows headless package regression passed 102 local cases using the existing release binaries. The table records the evidence for the trusted development package path and the open work for integrated G2. Local report: `target/script-preview-validation/35a48a810b3649be944a247a02e5f14f/summary.json`.
 
+New runs of `tools/test-script-preview.ps1` record the checkout revision, working tree status, build reuse flag and SHA256 hashes of the preview and worker in `provenance.json` beside `summary.json`. With `-SkipBuild`, the revision identifies the checkout used to run the tests. The hashes identify the existing binaries used by that run.
+
 | Area | Evidence | Remaining verification |
 | --- | --- | --- |
 | Native intake | The restricted helper validates the manifest, compiles flat HTML/CSS and decodes supported PNGs. The host independently validates the scene and pixels. The current corpus covers missing and malformed PNGs, the PNG width boundary, stylesheet count and byte budgets, and rejection of package-defined fonts. | Define and verify the accepted untrusted input scope. Formats outside that scope require their own validation and isolated processing before acceptance. |
