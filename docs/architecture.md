@@ -888,3 +888,7 @@ The M4 prototype caps package contents at 64 MiB, individual files at 16 MiB, PN
 | The prototype uses fixed resource budgets and developer diagnostics. | Propose defaults from available hardware and allow user adjustment of RAM, VRAM, CPU and frame-rate budgets where measurable and enforceable. Show installed size and estimated resource use before activation, then report measured use during playback. Explain budget failures without discarding the last accepted scene. |
 
 Package validation, filesystem and network isolation, bounded per-operation work, and watchdog termination remain mandatory. User preferences apply within enforceable operating-system, decoder and GPU bounds. Package content cannot grant itself permissions or raise its own budgets. Validate large-package behavior, controlled resource exhaustion and cleanup before changing the published limits.
+
+## 131. Isolated script packages with PNG assets
+
+The preparation helper compiles the scene, decodes supported PNGs and builds the bounded script program. The host independently validates the flat scene, decoded assets and initial script bindings. Only the script program and its bindings cross into the execution worker. After an accepted update, the host retains the updated scene alongside the existing image assets. The renderer checks that worker snapshots preserve scene topology and can rebuild its textures from those host-owned assets if the GPU state is recreated.

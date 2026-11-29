@@ -77,6 +77,8 @@ $catalog = @(
     @{ Name = 'isolated-script-too-many-bindings'; Isolated = $true; Targets = 33; Script = '() => {}'; Reject = 'script preparation' }
     @{ Name = 'isolated-script-missing-source'; Isolated = $true; Reject = 'validation' }
     @{ Name = 'isolated-script-invalid-stylesheet'; Isolated = $true; Css = '#status {position:fixed}'; Script = '() => {}'; Reject = 'compilation' }
+    @{ Name = 'isolated-script-live-with-png'; Isolated = $true; OneShotTimer = $true; Image = 'valid'; Script = '(() => { setTimeout((document) => { document.getElementById("title").textContent = "PNG and script updated"; }, 32); return { pause() {}, resume() {} }; })()' }
+    @{ Name = 'isolated-script-missing-png'; Isolated = $true; Image = 'missing'; Script = '() => {}'; Reject = 'compilation' }
     @{ Name = 'isolated-script-scheduled'; Isolated = $true; Lifecycle = $true; Ticks = 3; Changed = 'true'; Script = '(() => { let calls = 0; return { intervalMs: 16, tickCount: 3, pause() {}, resume() {}, tick(document) { const node = document.getElementById("status"); if (calls > 0 && node.textContent !== "Tick " + calls) throw new Error("private-fixture-error"); node.textContent = "Tick " + (++calls); } }; })()' }
     @{ Name = 'isolated-lifecycle-promise-at-limit'; Isolated = $true; Lifecycle = $true; Ticks = 1; Changed = 'true'; Script = '(() => { let phase = 0; const queue = (next) => { for (let i = 0; i < 64; i++) Promise.resolve().then(() => { if (i === 63) phase = next; }); }; return { intervalMs: 16, pause() { queue(1); }, resume() { if (phase !== 1) throw new Error("private-fixture-error"); queue(2); }, tick(document) { if (phase !== 2) throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Updated"; } }; })()' }
     @{ Name = 'isolated-lifecycle-pause-promise-over-limit'; Isolated = $true; Lifecycle = $true; RejectPause = $true; Script = '({ intervalMs: 16, pause() { for (let i = 0; i < 65; i++) Promise.resolve().then(() => {}); }, resume() {}, tick() {} })' }
@@ -205,6 +207,7 @@ $results = foreach ($case in $catalog) {
         $example = Join-Path $repo 'examples/static-image'
         foreach ($file in @('manifest.json', 'index.html', 'style.css', 'checker.png')) {
             if ($file -eq 'checker.png' -and $case.Image -eq 'missing') { continue }
+            if ($file -eq 'manifest.json' -and $case.ContainsKey('Script')) { continue }
             Copy-Item -LiteralPath (Join-Path $example $file) -Destination $inputFolder
         }
         if ($case.Image -eq 'invalid') {
@@ -424,6 +427,9 @@ $results = foreach ($case in $catalog) {
             $passed = $passed -and $containment.WorkerStopMicroseconds -le $containment.IoJoinMicroseconds -and
                 $containment.IoJoinMicroseconds -le 1000000
         }
+    }
+    if ($case.ContainsKey('OneShotTimer') -and $case.ContainsKey('Image')) {
+        $passed = $passed -and $stdout.Contains('Live package snapshot retained validated image assets.')
     }
     Write-Host "$($case.Name) passed=$passed ($($result.Completion), exit $($result.ExitCode))"
     [pscustomobject]@{

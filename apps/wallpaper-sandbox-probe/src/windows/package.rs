@@ -8,9 +8,6 @@ pub fn script_program(
     compiled: &wallpaper_compiler::Compiled,
     session: u64,
 ) -> Result<Message> {
-    if !compiled.images().is_empty() {
-        return Err("Script package must use text and rectangles only".into());
-    }
     let source = package.require_text(
         compiled.script().ok_or("Expected package script")?,
         ".js",

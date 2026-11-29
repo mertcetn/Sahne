@@ -473,7 +473,16 @@ fn main() -> Result<()> {
         .as_deref()
         .map(package_intake::load)
         .transpose()?
-        .map(compiled::SandboxedScene::from);
+        .map(compiled::SandboxedScene::from)
+        .or_else(|| {
+            let package = script_package.as_mut()?;
+            (!package.images.is_empty()).then(|| {
+                compiled::SandboxedScene::new(
+                    Arc::clone(&package.scene),
+                    std::mem::take(&mut package.images),
+                )
+            })
+        });
     let events = EventLoop::<AppEvent>::with_user_event().build()?;
     events.set_control_flow(ControlFlow::Wait);
     let mut app = App {
@@ -637,7 +646,11 @@ impl App {
                 }
                 state.window.request_redraw();
             }
-            self.retained_scene = Some(scene);
+            if let Some(output) = &mut self.sandbox_scene {
+                output.scene = scene;
+            } else {
+                self.retained_scene = Some(scene);
+            }
             if self
                 .live_package_diagnostics
                 .as_mut()

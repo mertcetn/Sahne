@@ -5,6 +5,7 @@ use wallpaper_scene::ValidatedScene;
 
 pub struct Prepared {
     pub scene: Arc<ValidatedScene>,
+    pub images: std::collections::BTreeMap<u32, wallpaper_media::RgbaImage>,
     pub program: Body,
     pub lifecycle: Lifecycle,
 }
@@ -78,6 +79,7 @@ pub fn prepare(folder: &str) -> Result<Prepared> {
     wallpaper_protocol::write_frame(&mut std::io::sink(), &program)?;
     Ok(Prepared {
         scene: Arc::new(compiled.into_scene()),
+        images: Default::default(),
         program: program.body,
         lifecycle: Lifecycle::OneShot,
     })
@@ -91,13 +93,12 @@ pub fn prepare_isolated(folder: &str) -> Result<Prepared> {
     else {
         return Err("Expected isolated script program".into());
     };
-    if !output.images.is_empty()
-        || wallpaper_protocol::initial_scene_edits(&output.scene, targets)? != *initial
-    {
+    if wallpaper_protocol::initial_scene_edits(&output.scene, targets)? != *initial {
         return Err("Isolated script bindings do not match the validated scene".into());
     }
     Ok(Prepared {
         scene: Arc::new(output.scene),
+        images: output.images,
         program,
         lifecycle: Lifecycle::OneShot,
     })

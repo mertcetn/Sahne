@@ -1313,7 +1313,7 @@ pub fn check_live_package_timer_completion(
 }
 
 fn check_live_package_until(
-    package: script_package::Prepared,
+    mut package: script_package::Prepared,
     minimum_acks: u64,
     expected_timer_completion: Option<u64>,
 ) -> Result<()> {
@@ -1352,6 +1352,7 @@ fn check_live_package_until(
         )),
         _ => None,
     };
+    let images = std::mem::take(&mut package.images);
     let mut bridge = Bridge::start_package(package, true, || {})?;
     let until = Instant::now() + RESPONSE_LIMIT + Duration::from_secs(3);
     let mut resume_at = None;
@@ -1359,6 +1360,12 @@ fn check_live_package_until(
     let mut updates = 0;
     while Instant::now() < until {
         let update = bridge.poll()?;
+        if !images.is_empty()
+            && let Some(snapshot) = &update.snapshot
+        {
+            wallpaper_media::validate_assets(&snapshot.scene, &images)?;
+            println!("Live package snapshot retained validated image assets.");
+        }
         if let Some(result) = update.terminal {
             if let Some(expected) = expected_timer_completion
                 && resumed

@@ -22,8 +22,14 @@ pub enum Source<'a> {
 }
 
 pub struct SandboxedScene {
-    scene: Arc<ValidatedScene>,
+    pub(super) scene: Arc<ValidatedScene>,
     images: BTreeMap<u32, RgbaImage>,
+}
+
+impl SandboxedScene {
+    pub fn new(scene: Arc<ValidatedScene>, images: BTreeMap<u32, RgbaImage>) -> Self {
+        Self { scene, images }
+    }
 }
 
 impl From<FlatOutput> for SandboxedScene {
