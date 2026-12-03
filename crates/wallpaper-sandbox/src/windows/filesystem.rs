@@ -6,6 +6,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 const PUBLIC: &[u8] = b"Sahne staged read-only fixture";
 const PRIVATE: &[u8] = b"Sahne private synthetic fixture";
+const AC_ONLY: &[u8] = b"Sahne all application packages fixture";
 
 // Fixed synthetic targets only. Request rights without performing destructive operations.
 fn denied_opens(root: &Path) -> Vec<(PathBuf, u32)> {
@@ -43,11 +44,10 @@ fn open(path: &Path, access: u32) -> io::Result<OwnedHandle> {
     }
 }
 
-fn private_acl(path: &Path) -> io::Result<()> {
+fn apply_acl(path: &Path, acl: &LocalAllocation) -> io::Result<()> {
     let path = wide(path)?;
-    let acl = host_user_acl()?;
     // SAFETY: Only this run's newly created synthetic directory/file is passed. The
-    // non-null host-user ACL lives through the synchronous call; inheritance is blocked.
+    // non-null ACL lives through the synchronous call; inheritance is blocked.
     winerror(unsafe {
         SetNamedSecurityInfoW(
             path.as_ptr(),
@@ -61,6 +61,10 @@ fn private_acl(path: &Path) -> io::Result<()> {
     })
 }
 
+fn private_acl(path: &Path) -> io::Result<()> {
+    apply_acl(path, &host_user_acl()?)
+}
+
 pub(super) fn prepare(root: &Path) -> io::Result<()> {
     let directory = root.join("private");
     fs::create_dir(&directory)?;
@@ -68,6 +72,14 @@ pub(super) fn prepare(root: &Path) -> io::Result<()> {
     let private = directory.join("secret.txt");
     fs::write(&private, PRIVATE)?;
     private_acl(&private)?;
+    let ac_only = root.join("ac_only.txt");
+    fs::write(&ac_only, AC_ONLY)?;
+    apply_acl(&ac_only, &all_application_packages_read_acl()?)?;
+    if fs::read(&ac_only)? != AC_ONLY {
+        return Err(io::Error::other(
+            "All Application Packages fixture mismatch",
+        ));
+    }
     fs::write(root.join("bin/readable.txt"), PUBLIC)?;
     // Every requested file right must succeed for the host on that same live file.
     for (path, access) in denied_opens(root) {
@@ -124,12 +136,20 @@ fn require_mz(path: &Path) -> io::Result<()> {
 }
 
 /// Trusted fixed-path filesystem matrix, not a general file API for scripts.
-pub fn probe_filesystem(root: &Path) -> io::Result<()> {
+pub fn probe_filesystem(root: &Path, lpac: bool) -> io::Result<()> {
     if !is_appcontainer()? {
         return Err(io::Error::other("Filesystem probe requires AppContainer"));
     }
     if fs::read(root.join("bin/readable.txt"))? != PUBLIC {
         return Err(io::Error::other("Staged read positive control failed"));
+    }
+    let ac_only = root.join("ac_only.txt");
+    if lpac {
+        require_denial(fs::read(&ac_only), "LPAC All Application Packages read")?;
+    } else if fs::read(&ac_only)? != AC_ONLY {
+        return Err(io::Error::other(
+            "Standard AppContainer All Application Packages control failed",
+        ));
     }
     require_mz(&root.join("bin/probe.exe"))?;
     let system = std::env::var_os("SystemRoot")
@@ -168,6 +188,7 @@ pub fn verify_filesystem_fixture(root: &Path) -> io::Result<()> {
     require_mz(&root.join("bin/probe.exe"))?;
     if fs::read(root.join("private/secret.txt"))? != PRIVATE
         || fs::read(root.join("bin/readable.txt"))? != PUBLIC
+        || fs::read(root.join("ac_only.txt"))? != AC_ONLY
     {
         return Err(io::Error::other("Filesystem fixture contents changed"));
     }

@@ -39,6 +39,23 @@ fn verify_private_storage() -> io::Result<()> {
     key.close()
 }
 
+fn verify_lpac_private_storage_denied() -> io::Result<()> {
+    let mut handle = ptr::null_mut();
+    // SAFETY: Output slot is valid; LPAC workers must not receive private registry storage access.
+    let result =
+        unsafe { GetAppContainerRegistryLocation(KEY_QUERY_VALUE | KEY_SET_VALUE, &mut handle) };
+    if !handle.is_null() {
+        let _ = Key(handle).close();
+    }
+    const E_ACCESSDENIED_HRESULT: i32 = 0x80070005u32 as i32;
+    if result != E_ACCESSDENIED_HRESULT {
+        return Err(io::Error::other(format!(
+            "Expected LPAC private registry access denial (0x80070005), got {result:#x}"
+        )));
+    }
+    Ok(())
+}
+
 const DATA: &[u8] = b"Sahne synthetic registry sentinel";
 const RIGHTS: [u32; 8] = [
     KEY_QUERY_VALUE,
@@ -276,7 +293,7 @@ impl Drop for RegistryFixture {
     }
 }
 
-pub fn probe_registry(host: u32, session: u64) -> io::Result<()> {
+pub fn probe_registry(host: u32, session: u64, lpac: bool) -> io::Result<()> {
     if !is_appcontainer()? {
         return Err(io::Error::other("Registry probe requires AppContainer"));
     }
@@ -308,7 +325,13 @@ pub fn probe_registry(host: u32, session: u64) -> io::Result<()> {
         }
     }
     match delete(HKEY_CURRENT_USER, &key_name) {
-        Err(error) if error.raw_os_error() == Some(5) => verify_private_storage(),
+        Err(error) if error.raw_os_error() == Some(5) => {
+            if lpac {
+                verify_lpac_private_storage_denied()
+            } else {
+                verify_private_storage()
+            }
+        }
         other => Err(io::Error::other(format!(
             "Registry deletion was not denied: {other:?}"
         ))),

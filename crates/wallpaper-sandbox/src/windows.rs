@@ -217,6 +217,31 @@ fn host_user_acl() -> io::Result<LocalAllocation> {
     host_user_acl_with_rights(FILE_ALL_ACCESS)
 }
 fn host_user_acl_with_rights(access: u32) -> io::Result<LocalAllocation> {
+    host_user_acl_with_extra(access, None)
+}
+
+fn all_application_packages_read_acl() -> io::Result<LocalAllocation> {
+    let mut ac_sid = [0u8; 68];
+    let mut ac_size = ac_sid.len() as u32;
+    // SAFETY: Buffer matches SECURITY_MAX_SID_SIZE (68 bytes) for well-known SID output.
+    check(unsafe {
+        CreateWellKnownSid(
+            WinBuiltinAnyPackageSid,
+            ptr::null_mut(),
+            ac_sid.as_mut_ptr().cast(),
+            &mut ac_size,
+        )
+    })?;
+    host_user_acl_with_extra(
+        FILE_ALL_ACCESS,
+        Some((ac_sid.as_mut_ptr().cast(), FILE_GENERIC_READ)),
+    )
+}
+
+fn host_user_acl_with_extra(
+    access: u32,
+    extra: Option<(PSID, u32)>,
+) -> io::Result<LocalAllocation> {
     // Use the actual host user's SID, not a broad default object DACL or package grant.
     // SAFETY: Borrowed current-process pseudo handle; token() owns only its returned token.
     let user_token = token(unsafe { GetCurrentProcess() })?;
@@ -247,7 +272,7 @@ fn host_user_acl_with_rights(access: u32) -> io::Result<LocalAllocation> {
     })?;
     // SAFETY: Successful query supplies TOKEN_USER and backing SID storage in this buffer.
     let sid = unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid };
-    let entry = EXPLICIT_ACCESS_W {
+    let mut entries = vec![EXPLICIT_ACCESS_W {
         grfAccessPermissions: access,
         grfAccessMode: SET_ACCESS,
         grfInheritance: NO_INHERITANCE,
@@ -258,10 +283,31 @@ fn host_user_acl_with_rights(access: u32) -> io::Result<LocalAllocation> {
             TrusteeType: TRUSTEE_IS_USER,
             ptstrName: sid.cast(),
         },
-    };
+    }];
+    if let Some((extra_sid, extra_access)) = extra {
+        entries.push(EXPLICIT_ACCESS_W {
+            grfAccessPermissions: extra_access,
+            grfAccessMode: GRANT_ACCESS,
+            grfInheritance: NO_INHERITANCE,
+            Trustee: TRUSTEE_W {
+                pMultipleTrustee: ptr::null_mut(),
+                MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
+                TrusteeForm: TRUSTEE_IS_SID,
+                TrusteeType: TRUSTEE_IS_WELL_KNOWN_GROUP,
+                ptstrName: extra_sid.cast(),
+            },
+        });
+    }
     let mut acl = ptr::null_mut();
-    // SAFETY: One live trustee/SID, no old ACL. The API creates an owned ACL including ACE SID bytes.
-    winerror(unsafe { SetEntriesInAclW(1, &entry, ptr::null(), &mut acl) })?;
+    // SAFETY: Live trustees/SIDs, no old ACL. The API creates an owned ACL including ACE SID bytes.
+    winerror(unsafe {
+        SetEntriesInAclW(
+            entries.len() as u32,
+            entries.as_ptr(),
+            ptr::null(),
+            &mut acl,
+        )
+    })?;
     if acl.is_null() {
         return Err(io::Error::other("Refusing a null pipe DACL"));
     }
@@ -747,6 +793,7 @@ pub fn spawn_probe(
                 base,
                 "healthy"
                     | "filesystem"
+                    | "registry"
                     | "process"
                     | "handles"
                     | "endpoint"
@@ -909,8 +956,13 @@ pub fn spawn_probe(
     let excluded_value = excluded
         .as_ref()
         .map_or(0, |file| file.as_raw_handle() as usize);
+    let worker_case = if lpac_probe && matches!(base_case, "filesystem" | "registry") {
+        case
+    } else {
+        base_case
+    };
     let command = format!(
-        "\"{}\" --worker {session} {base_case} \"{}\" {} {port} {excluded_value} {}",
+        "\"{}\" --worker {session} {worker_case} \"{}\" {} {port} {excluded_value} {}",
         copied.display(),
         marker.display(),
         std::process::id(),

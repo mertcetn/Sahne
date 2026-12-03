@@ -138,7 +138,12 @@ fn worker(args: &[String]) -> Result<()> {
         return Err("Invalid trusted probe arguments".into());
     }
     let session = args[1].parse()?;
-    let case = &args[2];
+    let lpac_worker = args[2].starts_with("lpac-");
+    let case_owned = args[2]
+        .strip_prefix("lpac-")
+        .unwrap_or(&args[2])
+        .to_string();
+    let case = &case_owned;
     let marker = PathBuf::from(&args[3]);
     let hostpid = args[4].parse()?;
     let port = args[5].parse::<u16>()?;
@@ -553,8 +558,10 @@ fn worker(args: &[String]) -> Result<()> {
         return Ok(());
     }
     if case == "filesystem"
-        && let Err(error) =
-            wallpaper_sandbox::probe_filesystem(marker.parent().ok_or("Missing fixture root")?)
+        && let Err(error) = wallpaper_sandbox::probe_filesystem(
+            marker.parent().ok_or("Missing fixture root")?,
+            lpac_worker,
+        )
     {
         write_frame(
             &mut output,
@@ -574,7 +581,7 @@ fn worker(args: &[String]) -> Result<()> {
         wallpaper_sandbox::probe_cpu_budget()?;
     }
     if case == "registry"
-        && let Err(error) = wallpaper_sandbox::probe_registry(hostpid, session)
+        && let Err(error) = wallpaper_sandbox::probe_registry(hostpid, session, lpac_worker)
     {
         write_frame(
             &mut output,
@@ -825,6 +832,7 @@ fn host(args: &[String]) -> Result<()> {
                 base,
                 "healthy"
                     | "filesystem"
+                    | "registry"
                     | "process"
                     | "handles"
                     | "endpoint"
@@ -1081,14 +1089,26 @@ fn host(args: &[String]) -> Result<()> {
                     );
                 }
                 if base_case == "filesystem" {
-                    println!(
-                        "Filesystem matrix verified: sixteen direct OS denials (error 5); staged data/executable reads, staging listing and System32 kernel32.dll, KernelBase.dll and ntdll.dll header reads permitted."
-                    );
+                    if case.starts_with("lpac-") {
+                        println!(
+                            "LPAC filesystem matrix verified: All Application Packages file read denied (error 5) alongside sixteen direct OS denials."
+                        );
+                    } else {
+                        println!(
+                            "Filesystem matrix verified: sixteen direct OS denials (error 5); All Application Packages read, staged data/executable reads, staging listing and System32 kernel32.dll, KernelBase.dll and ntdll.dll header reads permitted."
+                        );
+                    }
                 }
                 if base_case == "registry" {
-                    println!(
-                        "Registry matrix verified: eight access opens and direct child creation/key deletion denied with error 5; private profile sentinel written and read; mask=0x8017."
-                    );
+                    if case.starts_with("lpac-") {
+                        println!(
+                            "LPAC registry matrix verified: eight access opens, child creation, key deletion (error 5) and GetAppContainerRegistryLocation (0x80070005) denied; mask=0x8017."
+                        );
+                    } else {
+                        println!(
+                            "Registry matrix verified: eight access opens and direct child creation/key deletion denied with error 5; private profile sentinel written and read; mask=0x8017."
+                        );
+                    }
                 }
                 if case.starts_with("js-") {
                     println!(
