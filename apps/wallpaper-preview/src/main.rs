@@ -77,6 +77,15 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let worker_failure_check = match args.peek().map(String::as_str) {
+        Some("--check-isolated-script-startup-timeout") => {
+            Some(script_package::Lifecycle::StartupTimeoutCheck)
+        }
+        Some("--check-isolated-script-startup-failure") => {
+            Some(script_package::Lifecycle::StartupFailureCheck)
+        }
+        Some("--check-isolated-script-wrong-hello") => {
+            Some(script_package::Lifecycle::WrongHelloCheck)
+        }
         Some("--check-isolated-script-write-stall") => {
             Some(script_package::Lifecycle::WriteStallCheck)
         }

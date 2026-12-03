@@ -15,6 +15,9 @@ pub enum Lifecycle {
     OneShot,
     Check,
     Live,
+    StartupTimeoutCheck,
+    StartupFailureCheck,
+    WrongHelloCheck,
     WatchdogCheck,
     WorkerExitCheck,
     WorkerFailureCheck,
@@ -32,6 +35,9 @@ impl Lifecycle {
         matches!(
             self,
             Self::Live
+                | Self::StartupTimeoutCheck
+                | Self::StartupFailureCheck
+                | Self::WrongHelloCheck
                 | Self::WatchdogCheck
                 | Self::WorkerExitCheck
                 | Self::WorkerFailureCheck

@@ -73,6 +73,10 @@ $catalog = @(
     @{ Name = 'intake-truncated-response'; Intake = $true; IntakeFault = 'truncated-response'; Script = '() => {}'; ExpectLine = 'Package intake rejected truncated helper response.' }
     @{ Name = 'intake-oversized-response'; Intake = $true; IntakeFault = 'oversized-response'; Script = '() => {}'; ExpectLine = 'Package intake rejected oversized helper response.' }
     @{ Name = 'isolated-script-changed'; Isolated = $true; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
+    @{ Name = 'isolated-script-unchanged'; Isolated = $true; Changed = 'false'; Script = '(document) => { document.getElementById("status").textContent = "Ready"; }' }
+    @{ Name = 'isolated-script-dom-at-limit'; Isolated = $true; Script = '(document) => { document.getElementById("status").textContent = "Updated"; for (let i = 0; i < 254; i++) document.getElementById("status"); }' }
+    @{ Name = 'isolated-script-dom-over-limit-caught'; Isolated = $true; RuntimeReject = $true; Script = '(document) => { document.getElementById("status").textContent = "Updated"; try { for (let i = 0; i < 255; i++) document.getElementById("status"); } catch (error) { if (!(error instanceof RangeError)) throw error; } }' }
+    @{ Name = 'isolated-script-scene-edits-at-limit'; Isolated = $true; Targets = 32; Script = '(document) => { for (let i = 0; i < 32; i++) { const node = document.getElementById("status" + i); const style = node.style; node.textContent = "Staged"; node.textContent = "Updated"; style.color = [1, 2, 3, 255]; style.color = [4, 5, 6, 255]; } }' }
     @{ Name = 'isolated-script-no-module-loader'; Isolated = $true; ModuleSource = 'export const value = 1;'; Script = '(document) => import("./fixture-module.js").then(() => { throw new Error("private-fixture-error"); }, () => { document.getElementById("status").textContent = "Updated"; })' }
     @{ Name = 'isolated-script-source-at-limit'; Isolated = $true; ScriptBytes = 32 * 1024; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
     @{ Name = 'isolated-script-source-over-limit'; Isolated = $true; ScriptBytes = (32 * 1024) + 1; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }'; Reject = 'script preparation' }
@@ -82,12 +86,18 @@ $catalog = @(
     @{ Name = 'isolated-script-too-many-bindings'; Isolated = $true; Targets = 33; Script = '() => {}'; Reject = 'script preparation' }
     @{ Name = 'isolated-script-missing-source'; Isolated = $true; Reject = 'validation' }
     @{ Name = 'isolated-script-invalid-stylesheet'; Isolated = $true; Css = '#status {position:fixed}'; Script = '() => {}'; Reject = 'compilation' }
+    @{ Name = 'isolated-script-invalid-manifest'; Isolated = $true; Live = $true; Manifest = '{'; Reject = 'validation' }
+    @{ Name = 'isolated-script-permission-denied'; Isolated = $true; Live = $true; Manifest = '{"formatVersion":1,"apiVersion":1,"id":"probe.integration","name":"Script preview validation","entry":"index.html","script":"update.js","permissions":["network"],"preferredFps":30}'; Script = '() => {}'; Reject = 'validation' }
+    @{ Name = 'isolated-script-custom-font-face'; Isolated = $true; Live = $true; Css = '@font-face {font-family:Fixture;src:url(fixture.ttf)}'; Font = $true; Script = '() => {}'; Reject = 'compilation' }
+    @{ Name = 'isolated-script-invalid-png'; Isolated = $true; Live = $true; Image = 'invalid'; Script = '() => {}'; Reject = 'compilation' }
     @{ Name = 'isolated-script-live-with-png'; Isolated = $true; OneShotTimer = $true; Image = 'valid'; Script = '(() => { setTimeout((document) => { document.getElementById("title").textContent = "PNG and script updated"; }, 32); return { pause() {}, resume() {} }; })()' }
     @{ Name = 'isolated-script-missing-png'; Isolated = $true; Image = 'missing'; Script = '() => {}'; Reject = 'compilation' }
     @{ Name = 'isolated-script-scheduled'; Isolated = $true; Lifecycle = $true; Ticks = 3; Changed = 'true'; Script = '(() => { let calls = 0; return { intervalMs: 16, tickCount: 3, pause() {}, resume() {}, tick(document) { const node = document.getElementById("status"); if (calls > 0 && node.textContent !== "Tick " + calls) throw new Error("private-fixture-error"); node.textContent = "Tick " + (++calls); } }; })()' }
     @{ Name = 'isolated-lifecycle-promise-at-limit'; Isolated = $true; Lifecycle = $true; Ticks = 1; Changed = 'true'; Script = '(() => { let phase = 0; const queue = (next) => { for (let i = 0; i < 64; i++) Promise.resolve().then(() => { if (i === 63) phase = next; }); }; return { intervalMs: 16, pause() { queue(1); }, resume() { if (phase !== 1) throw new Error("private-fixture-error"); queue(2); }, tick(document) { if (phase !== 2) throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Updated"; } }; })()' }
     @{ Name = 'isolated-lifecycle-pause-promise-over-limit'; Isolated = $true; Lifecycle = $true; RejectPause = $true; Script = '({ intervalMs: 16, pause() { for (let i = 0; i < 65; i++) Promise.resolve().then(() => {}); }, resume() {}, tick() {} })' }
     @{ Name = 'isolated-lifecycle-resume-promise-over-limit'; Isolated = $true; Lifecycle = $true; Script = '({ intervalMs: 16, pause() {}, resume() { for (let i = 0; i < 65; i++) Promise.resolve().then(() => {}); }, tick() {} })' }
+    @{ Name = 'isolated-lifecycle-stable-callbacks'; Isolated = $true; Lifecycle = $true; Ticks = 2; Changed = 'true'; Script = '(() => { let reads = 0, calls = 0; const callbacks = { intervalMs: 32, tickCount: 2, pause() { callbacks.resume = () => { throw new Error("private-fixture-error"); }; }, resume() {}, get tick() { if (++reads !== 1) throw new Error("private-fixture-error"); return (document) => { document.getElementById("status").textContent = "Tick " + (++calls); }; } }; return callbacks; })()' }
+    @{ Name = 'isolated-lifecycle-stable-dom-helpers'; Isolated = $true; Lifecycle = $true; Ticks = 2; Changed = 'true'; Script = '(() => { let calls = 0, helperCalls = 0; const original = Number.isInteger; Number.isInteger = (value) => { helperCalls++; return original(value); }; return { intervalMs: 32, tickCount: 2, pause() {}, resume() {}, tick(document) { const node = document.getElementById("status"); node.style.color = [1, 2, 3, 255]; if (helperCalls !== 0) throw new Error("private-fixture-error"); node.textContent = "Tick " + (++calls); } }; })()' }
     @{ Name = 'isolated-script-invalid-timer'; Isolated = $true; Lifecycle = $true; InvalidDelay = $true; Script = '({ intervalMs: 16, tickCount: 4, pause() {}, resume() {}, tick() {} })' }
     @{ Name = 'isolated-script-timer-maximum'; Isolated = $true; Lifecycle = $true; Ticks = 1; Changed = 'true'; Script = '({ intervalMs: 1000, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Updated"; } })' }
     @{ Name = 'isolated-script-timer-below-minimum'; Isolated = $true; Lifecycle = $true; InvalidDelay = $true; Script = '({ intervalMs: 15, pause() {}, resume() {}, tick() {} })' }
@@ -118,6 +128,7 @@ $catalog = @(
     @{ Name = 'isolated-script-live-timer-capacity'; Isolated = $true; Live = $true; Script = '(() => { let count = 0; for (let i = 0; i < 64; i++) { const handle = setTimeout((document) => { if (++count !== handle) throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Timer " + count; }, 32); if (handle !== i + 1) throw new Error("private-fixture-error"); } return { pause() {}, resume() {} }; })()' }
     @{ Name = 'isolated-script-live-host-globals'; Isolated = $true; Live = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { if (typeof console !== "undefined" || typeof print !== "undefined" || typeof fetch !== "undefined" || typeof require !== "undefined" || typeof std !== "undefined" || typeof os !== "undefined") throw new Error("private-fixture-error"); document.getElementById("status").textContent = "Tick " + (++calls); } }; })()' }
     @{ Name = 'isolated-script-live-rejected'; Isolated = $true; Live = $true; RuntimeReject = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Tick " + (++calls); if (calls === 2) throw new Error("private-fixture-error"); } }; })()' }
+    @{ Name = 'isolated-script-live-unresolved'; Isolated = $true; Live = $true; Preserved = '1 preserved after worker callback rejection'; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Tick " + (++calls); if (calls === 2) return new Promise(() => {}); } }; })()' }
     @{ Name = 'isolated-script-live-atomic-reject'; Isolated = $true; Live = $true; Preserved = '2 preserved after host scene rejection'; Html = '<span id="first" style="width:400px;height:24px">First</span><span id="status" style="width:400px;height:24px">Ready</span>'; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { const status = document.getElementById("status"); status.textContent = "Accepted"; if (++calls === 3) { document.getElementById("first").textContent = "Uncommitted"; status.textContent = String.fromCharCode(0); } } }; })()' }
     @{ Name = 'isolated-script-live-promise-at-limit'; Isolated = $true; Live = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { const status = document.getElementById("status"); const tick = ++calls; for (let job = 0; job < 64; job++) Promise.resolve().then(() => { if (job === 63) status.textContent = "Tick " + tick; }); } }; })()' }
     @{ Name = 'isolated-script-live-promise-over-limit'; Isolated = $true; Live = $true; RuntimeReject = $true; Script = '(() => { let calls = 0; return { intervalMs: 32, pause() {}, resume() {}, tick(document) { const status = document.getElementById("status"); status.textContent = "Tick " + (++calls); if (calls === 2) { for (let job = 0; job < 65; job++) Promise.resolve().then(() => {}); } } }; })()' }
@@ -131,6 +142,9 @@ $catalog = @(
     @{ Name = 'isolated-script-worker-failure-with-png'; Isolated = $true; WorkerFailure = $true; Image = 'valid'; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("title").textContent = "Accepted"; } })' }
     @{ Name = 'isolated-script-stale-batch'; Isolated = $true; StaleBatch = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
     @{ Name = 'isolated-script-truncated-batch'; Isolated = $true; TruncatedBatch = $true; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
+    @{ Name = 'isolated-script-startup-timeout'; Isolated = $true; StartupFault = 'startup-timeout'; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
+    @{ Name = 'isolated-script-startup-failure'; Isolated = $true; StartupFault = 'startup-failure'; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
+    @{ Name = 'isolated-script-wrong-hello'; Isolated = $true; StartupFault = 'wrong-hello'; Script = '({ intervalMs: 250, pause() {}, resume() {}, tick(document) { document.getElementById("status").textContent = "Accepted"; } })' }
 )
 foreach ($fault in @('wrong-session', 'skipped-sequence', 'wrong-message', 'oversized-response')) {
     $catalog += @{
@@ -253,6 +267,7 @@ $results = foreach ($case in $catalog) {
 
     $mode = if ($case.ContainsKey('IntakeFault')) { "--check-package-intake-$($case.IntakeFault)" }
         elseif ($case.ContainsKey('Intake')) { '--check-package-intake' }
+        elseif ($case.ContainsKey('StartupFault')) { "--check-isolated-script-$($case.StartupFault)" }
         elseif ($case.ContainsKey('Watchdog')) { '--check-isolated-script-worker-timeout' }
         elseif ($case.ContainsKey('WorkerExit')) { '--check-isolated-script-worker-exit' }
         elseif ($case.ContainsKey('WorkerFailure')) { '--check-isolated-script-worker-failure' }
@@ -311,7 +326,16 @@ $results = foreach ($case in $catalog) {
         }
     }
     elseif ($case.ContainsKey('Isolated') -and -not $case.ContainsKey('Lifecycle')) {
-        $successPattern = if ($case.ContainsKey('Watchdog')) { '(?m)^Live package watchdog stopped worker after one accepted snapshot\.\r?$' }
+        $successPattern = if ($case.ContainsKey('StartupFault')) {
+                if ($case.StartupFault -eq 'startup-timeout') {
+                    '(?m)^Live package watchdog stopped worker before handshake\.\r?$'
+                }
+                elseif ($case.StartupFault -eq 'startup-failure') {
+                    '(?m)^Live package detected abnormal worker exit before handshake\.\r?$'
+                }
+                else { '(?m)^Live package rejected invalid worker handshake\.\r?$' }
+            }
+            elseif ($case.ContainsKey('Watchdog')) { '(?m)^Live package watchdog stopped worker after one accepted snapshot\.\r?$' }
             elseif ($case.ContainsKey('WorkerExit')) { '(?m)^Live package worker exit preserved one accepted snapshot\.\r?$' }
             elseif ($case.ContainsKey('WorkerFailure')) { '(?m)^Live package detected an abnormal worker exit and preserved one accepted snapshot\.\r?$' }
             elseif ($case.ContainsKey('StaleBatch')) { '(?m)^Live package rejected a stale batch and preserved one accepted snapshot\.\r?$' }
@@ -330,7 +354,10 @@ $results = foreach ($case in $catalog) {
             elseif ($case.ContainsKey('OneShotTimer')) { '(?m)^Live package timeout completed after one accepted snapshot\.\r?$' }
             elseif ($case.ContainsKey('WriteStall')) { '(?m)^Package watchdog stopped worker while the program write was pending\.\r?$' }
             elseif ($case.ContainsKey('Live')) { '(?m)^Live package pause, resume and two updates verified\.\r?$' }
-            else { $accepted.Replace('(true|false)', 'true') }
+            else {
+                $changed = if ($case.ContainsKey('Changed')) { $case.Changed } else { 'true' }
+                $accepted.Replace('(true|false)', $changed)
+            }
         if ($case.ContainsKey('Reject')) {
             $passed = $passed -and $result.ExitCode -ne 0 -and $cleanupCount -eq 0 -and
                 $stdout -notmatch $accepted -and $stderr.Contains("Package rejected by AppContainer $($case.Reject)")
@@ -428,6 +455,7 @@ $results = foreach ($case in $catalog) {
             $stdout -notmatch $accepted -and $stderr.Contains($expectedError)
     }
     if ($case.ContainsKey('Watchdog') -or $case.ContainsKey('WriteStall') -or
+        ($case.ContainsKey('StartupFault') -and $case.StartupFault -eq 'startup-timeout') -or
         ($case.ContainsKey('ContextFault') -and $case.ContextFault -eq 'oversized-response')) {
         $timing = [regex]::Matches($stdout, '(?m)^Package failure containment: worker_stop_us=([0-9]+) io_join_us=([0-9]+)\.\r?$')
         $passed = $passed -and $timing.Count -eq 1

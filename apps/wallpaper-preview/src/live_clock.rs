@@ -259,6 +259,9 @@ fn supervise(
             Lifecycle::OneShot => "local-script-package",
             Lifecycle::Check => "preview-lifecycle-package",
             Lifecycle::Live => "live-lifecycle-package",
+            Lifecycle::StartupTimeoutCheck => "live-lifecycle-startup-timeout-check",
+            Lifecycle::StartupFailureCheck => "live-lifecycle-startup-failure-check",
+            Lifecycle::WrongHelloCheck => "live-lifecycle-wrong-hello-check",
             Lifecycle::WatchdogCheck => "live-lifecycle-watchdog-check",
             Lifecycle::WorkerExitCheck => "live-lifecycle-exit-check",
             Lifecycle::WorkerFailureCheck => "live-lifecycle-failure-check",
@@ -336,8 +339,13 @@ fn supervise(
     let failure_detected = (package_mode && matches!(&response, Some(Err(_)))).then(Instant::now);
     drop(receiver);
     let early_exit = if package_mode
-        && matches!(&response, Some(Err(error)) if error.to_string() == PACKAGE_WORKER_EOF)
-    {
+        && matches!(&response, Some(Err(error)) if matches!(
+            error.to_string().as_str(),
+            PACKAGE_WORKER_EOF
+                | "Missing clock worker hello"
+                | "Invalid clock worker pong"
+                | "Missing package lifecycle readiness"
+        )) {
         sandbox.wait(EARLY_EXIT_WAIT_MS)
     } else {
         Ok(None)
@@ -1317,7 +1325,25 @@ fn check_live_package_until(
     minimum_acks: u64,
     expected_timer_completion: Option<u64>,
 ) -> Result<()> {
+    let startup_failure = matches!(
+        package.lifecycle,
+        Lifecycle::StartupTimeoutCheck
+            | Lifecycle::StartupFailureCheck
+            | Lifecycle::WrongHelloCheck
+    );
     let expected_failure = match package.lifecycle {
+        Lifecycle::StartupTimeoutCheck => Some((
+            PACKAGE_WORKER_TIMEOUT,
+            "Live package watchdog stopped worker before handshake.",
+        )),
+        Lifecycle::StartupFailureCheck => Some((
+            "Package worker exited early with status 42",
+            "Live package detected abnormal worker exit before handshake.",
+        )),
+        Lifecycle::WrongHelloCheck => Some((
+            "Invalid clock worker hello",
+            "Live package rejected invalid worker handshake.",
+        )),
         Lifecycle::WatchdogCheck => Some((
             PACKAGE_WORKER_TIMEOUT,
             "Live package watchdog stopped worker after one accepted snapshot.",
@@ -1381,8 +1407,8 @@ fn check_live_package_until(
                 return Ok(());
             }
             if let Some((expected_error, evidence)) = expected_failure
-                && resumed
-                && updates == 1
+                && ((startup_failure && !resumed && updates == 0)
+                    || (!startup_failure && resumed && updates == 1))
                 && update.snapshot.is_none()
                 && result
                     .as_ref()

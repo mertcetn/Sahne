@@ -129,7 +129,7 @@ The content contract agrees with accepted/rejected input and visual behavior. Su
 - [x] Verify a [host-driven clock tick after timer resume](m4-timers.md#host-driven-clock-tick-over-ipc) through AppContainer scene acknowledgement.
 - [x] Verify [three acknowledged UTC ticks in the same AppContainer session](m4-timers.md#sequential-clock-updates-in-one-worker-session), with one outstanding update and terminal rollback.
 - [x] Connect [script timer registration, cancellation and lifecycle callbacks](m4-timers.md#live-trusted-package-lifecycle-preview) to the worker and the bounded script-visible DOM used by the isolated preview.
-- [ ] Verify the timer and DOM adapter on the content path intended for G2 acceptance.
+- [x] Verify the [timer and DOM adapter](m2-acceptance.md#m4-integrated-evidence-checkpoint) on the two-stage LPAC isolated content path intended for G2 acceptance.
 - [x] Verify [live trusted package ticks through Windows lock and sleep](m4-timers.md#live-trusted-package-lifecycle-preview) in the preview window.
 - [x] Enforce [callback and Promise job limits, bounded DOM operations and fixed diagnostics](m4-scene-transactions.md#callback-deadlines-and-diagnostics) on the isolated preview path.
 - [x] Verify [DOM, Promise and scene edit boundaries](m4-scene-transactions.md#integrated-script-preview-regression) on the trusted package path.

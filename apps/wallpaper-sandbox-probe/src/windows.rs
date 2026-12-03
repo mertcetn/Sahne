@@ -149,13 +149,29 @@ fn worker(args: &[String]) -> Result<()> {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
+    if case == "live-lifecycle-startup-timeout-check" {
+        std::thread::sleep(Duration::from_secs(15));
+        return Err("Package startup timeout fixture reached its fallback deadline".into());
+    }
+    if case == "live-lifecycle-startup-failure-check" {
+        std::process::exit(42);
+    }
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
+    let hello_session = if case == "live-lifecycle-wrong-hello-check" {
+        session ^ 1
+    } else {
+        session
+    };
     write_frame(
         &mut output,
-        &envelope(session, 1, Body::Hello { api_version: 1 }),
+        &envelope(hello_session, 1, Body::Hello { api_version: 1 }),
     )?;
     output.flush()?;
+    if case == "live-lifecycle-wrong-hello-check" {
+        std::thread::sleep(Duration::from_secs(15));
+        return Ok(());
+    }
     if case == "ipc-write-stall" {
         // Send Hello but never consume input. The host writer must fill the pipe
         // while its independent control thread remains able to time out/kill us.
