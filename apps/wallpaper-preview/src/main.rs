@@ -122,6 +122,26 @@ fn main() -> Result<()> {
         }
         return live_clock::check_live_package(package);
     }
+    let intake_fault = match args.peek().map(String::as_str) {
+        Some("--check-package-intake-worker-timeout") => Some(package_intake::Fault::WorkerTimeout),
+        Some("--check-package-intake-worker-exit") => Some(package_intake::Fault::WorkerExit),
+        Some("--check-package-intake-worker-failure") => Some(package_intake::Fault::WorkerFailure),
+        Some("--check-package-intake-truncated-response") => {
+            Some(package_intake::Fault::TruncatedResponse)
+        }
+        Some("--check-package-intake-oversized-response") => {
+            Some(package_intake::Fault::OversizedResponse)
+        }
+        _ => None,
+    };
+    if let Some(fault) = intake_fault {
+        args.next();
+        let folder = args.next().ok_or("Expected an absolute package folder")?;
+        if args.next().is_some() {
+            return Err("Package intake fault check takes exactly one folder".into());
+        }
+        return package_intake::check_fault(&folder, fault);
+    }
     if args
         .peek()
         .is_some_and(|arg| arg == "--check-package-intake")

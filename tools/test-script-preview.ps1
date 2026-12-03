@@ -67,6 +67,11 @@ $catalog = @(
     @{ Name = 'intake-css-total-over-limit'; Intake = $true; Script = '() => {}'; CssTotalBytes = (1024 * 1024) + 1; Reject = 'compilation' }
     @{ Name = 'intake-stylesheet-count-at-limit'; Intake = $true; Script = '() => {}'; StylesheetCount = 16 }
     @{ Name = 'intake-stylesheet-count-over-limit'; Intake = $true; Script = '() => {}'; StylesheetCount = 17; Reject = 'compilation' }
+    @{ Name = 'intake-worker-timeout'; Intake = $true; IntakeFault = 'worker-timeout'; Script = '() => {}'; ExpectLine = 'Package intake watchdog stopped helper.' }
+    @{ Name = 'intake-worker-exit'; Intake = $true; IntakeFault = 'worker-exit'; Script = '() => {}'; ExpectLine = 'Package intake detected early helper exit.' }
+    @{ Name = 'intake-worker-failure'; Intake = $true; IntakeFault = 'worker-failure'; Script = '() => {}'; ExpectLine = 'Package intake detected abnormal helper exit.' }
+    @{ Name = 'intake-truncated-response'; Intake = $true; IntakeFault = 'truncated-response'; Script = '() => {}'; ExpectLine = 'Package intake rejected truncated helper response.' }
+    @{ Name = 'intake-oversized-response'; Intake = $true; IntakeFault = 'oversized-response'; Script = '() => {}'; ExpectLine = 'Package intake rejected oversized helper response.' }
     @{ Name = 'isolated-script-changed'; Isolated = $true; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
     @{ Name = 'isolated-script-no-module-loader'; Isolated = $true; ModuleSource = 'export const value = 1;'; Script = '(document) => import("./fixture-module.js").then(() => { throw new Error("private-fixture-error"); }, () => { document.getElementById("status").textContent = "Updated"; })' }
     @{ Name = 'isolated-script-source-at-limit'; Isolated = $true; ScriptBytes = 32 * 1024; Script = '(document) => { document.getElementById("status").textContent = "Updated"; }' }
@@ -246,7 +251,8 @@ $results = foreach ($case in $catalog) {
         }
     }
 
-    $mode = if ($case.ContainsKey('Intake')) { '--check-package-intake' }
+    $mode = if ($case.ContainsKey('IntakeFault')) { "--check-package-intake-$($case.IntakeFault)" }
+        elseif ($case.ContainsKey('Intake')) { '--check-package-intake' }
         elseif ($case.ContainsKey('Watchdog')) { '--check-isolated-script-worker-timeout' }
         elseif ($case.ContainsKey('WorkerExit')) { '--check-isolated-script-worker-exit' }
         elseif ($case.ContainsKey('WorkerFailure')) { '--check-isolated-script-worker-failure' }
@@ -289,7 +295,11 @@ $results = foreach ($case in $catalog) {
         $cleanupCount = [regex]::Matches($stdout, '(?m)^Package helper profile cleanup verified\.\r?$').Count
         $validated = $stdout -match '(?m)^Package validated and compiled in AppContainer\.\r?$'
         $passed = $passed -and $cleanupCount -eq 1 -and $lpacCount -eq 1
-        if ($case.ContainsKey('Reject')) {
+        if ($case.ContainsKey('IntakeFault')) {
+            $passed = $passed -and $result.ExitCode -eq 0 -and -not $validated -and
+                $stdout.Contains($case.ExpectLine) -and [string]::IsNullOrWhiteSpace($stderr)
+        }
+        elseif ($case.ContainsKey('Reject')) {
             $passed = $passed -and $result.ExitCode -ne 0 -and -not $validated -and
                 $stderr.Contains("Package rejected by AppContainer $($case.Reject)")
         }

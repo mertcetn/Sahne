@@ -741,11 +741,36 @@ pub fn spawn_probe(
     port: u16,
     previous_session: Option<u64>,
 ) -> io::Result<Channel> {
+    let (lpac_probe, base_case) = match case.strip_prefix("lpac-") {
+        Some(base)
+            if matches!(
+                base,
+                "healthy"
+                    | "filesystem"
+                    | "process"
+                    | "handles"
+                    | "endpoint"
+                    | "ipc-rights"
+                    | "memory"
+                    | "memory-incremental"
+                    | "cpu-busy"
+            ) =>
+        {
+            (true, base)
+        }
+        Some(_) => return Err(io::Error::other("Unknown probe case")),
+        None => (false, case),
+    };
     if ![
         "healthy",
         "package-basic",
         "package-snapshot",
         "package-script-snapshot",
+        "package-intake-timeout-check",
+        "package-intake-exit-check",
+        "package-intake-failure-check",
+        "package-intake-truncated-check",
+        "package-intake-oversized-check",
         "package-invalid",
         "compiler-basic",
         "compiler-invalid",
@@ -816,11 +841,13 @@ pub fn spawn_probe(
         "ipc-old-session",
         "no-hello",
     ]
-    .contains(&case)
+    .contains(&base_case)
     {
         return Err(io::Error::other("Unknown probe case"));
     }
-    if case == "ipc-old-session" && previous_session.is_none_or(|old| old == 0 || old == session) {
+    if base_case == "ipc-old-session"
+        && previous_session.is_none_or(|old| old == 0 || old == session)
+    {
         return Err(io::Error::other(
             "Old-session fixture requires a distinct previous session",
         ));
@@ -834,10 +861,10 @@ pub fn spawn_probe(
         .map_err(|e| io::Error::other(format!("Create profile: {e}")))?;
     grant_read_execute(&bin, profile.sid)
         .map_err(|e| io::Error::other(format!("Staging ACL: {e}")))?;
-    if case == "filesystem" {
+    if base_case == "filesystem" {
         filesystem::prepare(root)?;
     }
-    let endpoint = if case == "endpoint" {
+    let endpoint = if base_case == "endpoint" {
         Some(
             EndpointFixture::new(session)
                 .map_err(|e| io::Error::other(format!("Endpoint positive control: {e}")))?,
@@ -845,7 +872,7 @@ pub fn spawn_probe(
     } else {
         None
     };
-    let registry = if case == "registry" {
+    let registry = if base_case == "registry" {
         Some(registry::RegistryFixture::new(session)?)
     } else {
         None
@@ -856,7 +883,7 @@ pub fn spawn_probe(
     let cwd = wide(&bin)?;
     // Deliberately inheritable, but omitted from PROC_THREAD_ATTRIBUTE_HANDLE_LIST.
     // Keep it open through worker termination so a stale/recycled host handle cannot pass.
-    let excluded = if case == "handles" {
+    let excluded = if base_case == "handles" {
         let file = File::open(&marker)?;
         // SAFETY: Changes only the inheritance flag of our fresh test-file handle.
         check(unsafe {
@@ -880,7 +907,7 @@ pub fn spawn_probe(
         .as_ref()
         .map_or(0, |file| file.as_raw_handle() as usize);
     let command = format!(
-        "\"{}\" --worker {session} {case} \"{}\" {} {port} {excluded_value} {}",
+        "\"{}\" --worker {session} {base_case} \"{}\" {} {port} {excluded_value} {}",
         copied.display(),
         marker.display(),
         std::process::id(),
@@ -944,19 +971,21 @@ pub fn spawn_probe(
             size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
         )
     })?;
-    let cpu_rate = if case == "cpu-busy" {
+    let cpu_rate = if base_case == "cpu-busy" {
         cpu::PROBE_RATE
     } else {
         cpu::DEFAULT_RATE
     };
     cpu::configure(job.as_raw_handle(), cpu_rate)?;
     let jobs = [job.as_raw_handle()];
-    let require_lpac = matches!(case, "package-snapshot" | "package-script-snapshot")
+    let require_lpac = lpac_probe
+        || matches!(base_case, "package-snapshot" | "package-script-snapshot")
+        || base_case.starts_with("package-intake-")
         || matches!(
-            case,
+            base_case,
             "local-script-package" | "preview-lifecycle-package" | "package-write-stall-check"
         )
-        || case.starts_with("live-lifecycle-");
+        || base_case.starts_with("live-lifecycle-");
     // Documented PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT value.
     const ALL_APPLICATION_PACKAGES_OPT_OUT: u32 = 1;
     let mut attributes = Attributes::new(3 + u32::from(require_lpac))?;
@@ -1017,7 +1046,7 @@ pub fn spawn_probe(
         ));
     }
     verify_token(child.process.as_raw_handle(), profile.sid)?;
-    if require_lpac || case == "healthy" {
+    if require_lpac || base_case == "healthy" {
         verify_package_access(child.process.as_raw_handle(), require_lpac)
             .map_err(|error| io::Error::other(format!("Verify package access: {error}")))?;
     }
@@ -1027,7 +1056,7 @@ pub fn spawn_probe(
         );
     }
     profile.record_worker(process.dwProcessId)?;
-    let strict_handles = if case == "handles" {
+    let strict_handles = if base_case == "handles" {
         let mut policy = PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY::default();
         // SAFETY: Query only the new suspended process; correctly sized initialized output.
         check(unsafe {

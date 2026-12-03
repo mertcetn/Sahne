@@ -62,6 +62,7 @@ impl ProbeAttempt {
         previous_session: Option<u64>,
         script: Option<scene_ipc::CompiledScriptScene>,
     ) -> Result<Self> {
+        let base_case = case.strip_prefix("lpac-").unwrap_or(case);
         let session = wallpaper_sandbox::random_id()?;
         let nonce = wallpaper_sandbox::random_id()?;
         if previous_session == Some(session) {
@@ -139,7 +140,7 @@ impl ProbeAttempt {
                 sandbox.worker_process_id()?
             );
         }
-        if matches!(case, "network-dns" | "network-dns-records") {
+        if matches!(base_case, "network-dns" | "network-dns-records") {
             println!("DNS fixture name: {}", super::dns_fixture_name(session));
             println!(
                 "DNS fixture worker process: {}",
@@ -149,7 +150,7 @@ impl ProbeAttempt {
         println!(
             "Verified AppContainer identity and zero capabilities; Job memory=256 MiB, active processes=1. Case={case}"
         );
-        if case == "handles" {
+        if base_case == "handles" {
             println!(
                 "Host-queried strict invalid-handle policy: {}",
                 sandbox.strict_handle_checks()
@@ -162,7 +163,7 @@ impl ProbeAttempt {
         let scene_case = scene_mode.is_some();
         let interactive = scene_case || case.starts_with("ipc-roundtrip");
         let requests = interactive.then_some(requests);
-        let handles_case = case == "handles";
+        let handles_case = base_case == "handles";
         // Install ownership before starting either I/O thread. A later spawn failure
         // drops this owner, which stops the worker before joining an existing thread.
         let mut attempt = Self {
@@ -266,7 +267,7 @@ impl ProbeAttempt {
         let observed_at = Instant::now();
         let channel_wait = observed_at.duration_since(waiting_at);
         attempt.handshake = handshake;
-        attempt.cpu_armed = case == "cpu-busy" && ready_receive.try_recv().is_ok();
+        attempt.cpu_armed = base_case == "cpu-busy" && ready_receive.try_recv().is_ok();
         attempt.response = Some(response);
         attempt.channel_wait = channel_wait;
         attempt.observed_at = observed_at;

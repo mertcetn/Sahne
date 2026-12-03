@@ -175,6 +175,33 @@ fn worker(args: &[String]) -> Result<()> {
         std::thread::sleep(Duration::from_secs(15));
         return Err("Package write fixture reached its fallback deadline".into());
     }
+    if case.starts_with("package-intake-") {
+        let _snapshot = wallpaper_format::PackageSnapshot::read_from(&mut input)?;
+        require_eof(&mut input)?;
+        match case.as_str() {
+            "package-intake-timeout-check" => {
+                std::thread::sleep(Duration::from_secs(15));
+                return Err("Package intake timeout fixture reached its fallback deadline".into());
+            }
+            "package-intake-exit-check" => return Ok(()),
+            "package-intake-failure-check" => std::process::exit(42),
+            "package-intake-truncated-check" => {
+                write_frame(&mut output, &envelope(session, 2, Body::Pong { nonce }))?;
+                output.flush()?;
+                return Ok(());
+            }
+            "package-intake-oversized-check" => {
+                let too_large = u32::MAX;
+                output.write_all(&too_large.to_le_bytes())?;
+                output.flush()?;
+                std::thread::sleep(Duration::from_secs(15));
+                return Err(
+                    "Package intake oversized fixture reached its fallback deadline".into(),
+                );
+            }
+            _ => return Err("Unknown package intake fault case".into()),
+        }
+    }
     if matches!(
         case.as_str(),
         "package-snapshot" | "package-script-snapshot"
@@ -776,6 +803,26 @@ fn host(args: &[String]) -> Result<()> {
     {
         return retry::run(case);
     }
+    let base_case = match case.strip_prefix("lpac-") {
+        Some(base)
+            if matches!(
+                base,
+                "healthy"
+                    | "filesystem"
+                    | "process"
+                    | "handles"
+                    | "endpoint"
+                    | "ipc-rights"
+                    | "memory"
+                    | "memory-incremental"
+                    | "cpu-busy"
+            ) =>
+        {
+            base
+        }
+        Some(_) => return Err("Unknown case".into()),
+        None => case,
+    };
     if local_script.is_none()
         && ![
             "healthy",
@@ -832,7 +879,7 @@ fn host(args: &[String]) -> Result<()> {
             "js-jobs",
             "js-timers",
         ]
-        .contains(&case)
+        .contains(&base_case)
     {
         return Err("Unknown case".into());
     }
@@ -860,7 +907,7 @@ fn host(args: &[String]) -> Result<()> {
             return Err("Worker did not complete handshake".into());
         }
         attempt.verify_udp_receiver()?;
-        match (case, result) {
+        match (base_case, result) {
             ("cpu-busy", Err(mpsc::RecvTimeoutError::Timeout)) if attempt.cpu_armed => {
                 sandbox.verify_cpu_rate()?;
                 let detection = Instant::now();
@@ -918,7 +965,7 @@ fn host(args: &[String]) -> Result<()> {
                 Ok(Ok(ProbeReply::Report(bits))),
             ) if bits
                 == (EXPECTED
-                    | match case {
+                    | match base_case {
                         "memory" => 32,
                         "memory-incremental" => 65536,
                         "package-basic" | "package-invalid" => package::RESULT_BIT,
@@ -950,31 +997,31 @@ fn host(args: &[String]) -> Result<()> {
                     "Direct OS denials confirmed: sentinel read, sentinel write, host process VM access. Probe bits={bits:#x}"
                 );
                 if matches!(
-                    case,
+                    base_case,
                     "network" | "network-loopback-v6" | "network-egress" | "network-egress-v6"
                 ) {
                     println!("Explicit TCP access denial confirmed for {case}.");
                 }
-                if case.starts_with("network-loopback-udp") {
+                if base_case.starts_with("network-loopback-udp") {
                     println!(
                         "Explicit UDP access denial confirmed; host received no worker datagram."
                     );
                 }
-                if case.starts_with("network-egress-udp") {
+                if base_case.starts_with("network-egress-udp") {
                     println!("Explicit UDP access denial confirmed for {case}.");
                 }
-                if case == "network-dns" {
+                if base_case == "network-dns" {
                     println!("Explicit DNS API access denial confirmed.");
                 }
-                if case == "network-dns-records" {
+                if base_case == "network-dns-records" {
                     println!("Explicit DNS API access denial confirmed for A and AAAA.");
                 }
-                if case == "memory" {
+                if base_case == "memory" {
                     println!(
                         "Job limit verified: 64 KiB commit succeeded; 257 MiB commit rejected; worker remained responsive."
                     );
                 }
-                if case == "memory-incremental" {
+                if base_case == "memory-incremental" {
                     sandbox.verify_incremental_memory()?;
                 }
                 if case.starts_with("package-") {
@@ -997,32 +1044,32 @@ fn host(args: &[String]) -> Result<()> {
                         "Bounded roundtrip channel verified: 128 replies, one outstanding request, writer command capacity=1, host/worker EOF and normal exit."
                     );
                 }
-                if case == "process" {
+                if base_case == "process" {
                     println!(
                         "Worker Job limit verified: suspended child creation rejected with ERROR_NOT_ENOUGH_QUOTA (1816)."
                     );
                 }
-                if case == "handles" {
+                if base_case == "handles" {
                     println!(
                         "Explicit handle list verified: inheritable host file absent from worker (ERROR_INVALID_HANDLE, 6)."
                     );
                 }
-                if case == "endpoint" {
+                if base_case == "endpoint" {
                     println!(
                         "Unrelated host named-pipe endpoint denied with error 5 for read, write, duplex and zero-access connection requests."
                     );
                 }
-                if case == "ipc-rights" {
+                if base_case == "ipc-rights" {
                     println!(
                         "Inherited channel rights verified: DACL reads/changes and reverse-direction I/O denied with error 5; normal framed I/O and EOF succeeded."
                     );
                 }
-                if case == "filesystem" {
+                if base_case == "filesystem" {
                     println!(
                         "Filesystem matrix verified: sixteen direct OS denials (error 5); staged data/executable reads, staging listing and System32 kernel32.dll, KernelBase.dll and ntdll.dll header reads permitted."
                     );
                 }
-                if case == "registry" {
+                if base_case == "registry" {
                     println!(
                         "Registry matrix verified: eight access opens and direct child creation/key deletion denied with error 5; private profile sentinel written and read; mask=0x8017."
                     );

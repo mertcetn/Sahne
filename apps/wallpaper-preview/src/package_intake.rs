@@ -4,7 +4,7 @@ use std::{
     io::{self, Read, Write},
     sync::{Once, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use wallpaper_media::flat_output::{self, FlatOutput};
 use wallpaper_protocol::{Body, Message, read_frame, write_frame};
@@ -12,6 +12,27 @@ use wallpaper_protocol::{Body, Message, read_frame, write_frame};
 enum IntakeReply {
     Compiled(FlatOutput, Option<Body>),
     Rejected(&'static str),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    WorkerTimeout,
+    WorkerExit,
+    WorkerFailure,
+    TruncatedResponse,
+    OversizedResponse,
+}
+
+impl Fault {
+    fn probe_case(self) -> &'static str {
+        match self {
+            Self::WorkerTimeout => "package-intake-timeout-check",
+            Self::WorkerExit => "package-intake-exit-check",
+            Self::WorkerFailure => "package-intake-failure-check",
+            Self::TruncatedResponse => "package-intake-truncated-check",
+            Self::OversizedResponse => "package-intake-oversized-check",
+        }
+    }
 }
 
 pub fn check(folder: &str) -> Result<()> {
@@ -25,12 +46,41 @@ pub fn check(folder: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn check_fault(folder: &str, fault: Fault) -> Result<()> {
+    let error = match load_package_with_case(folder, true, Some(fault.probe_case())) {
+        Ok(_) => return Err("Package intake fault fixture unexpectedly succeeded".into()),
+        Err(error) => error,
+    };
+    let text = error.to_string();
+    let expected = match fault {
+        Fault::WorkerTimeout => (text == "Package helper exchange timed out")
+            .then_some("Package intake watchdog stopped helper."),
+        Fault::WorkerExit => text
+            .starts_with("Missing package helper reply")
+            .then_some("Package intake detected early helper exit."),
+        Fault::WorkerFailure => text
+            .starts_with("Package helper exited abnormally with status 42")
+            .then_some("Package intake detected abnormal helper exit."),
+        Fault::TruncatedResponse => (text.contains("failed to fill whole buffer")
+            || text.contains("UnexpectedEof"))
+        .then_some("Package intake rejected truncated helper response."),
+        Fault::OversizedResponse => text
+            .contains("frame length outside bounds")
+            .then_some("Package intake rejected oversized helper response."),
+    };
+    let Some(message) = expected else {
+        return Err(format!("Unexpected package intake fault error: {text}").into());
+    };
+    println!("{message}");
+    Ok(())
+}
+
 pub fn load(folder: &str) -> Result<FlatOutput> {
-    load_package(folder, false).map(|(output, _)| output)
+    load_package_with_case(folder, false, None).map(|(output, _)| output)
 }
 
 pub fn load_script(folder: &str) -> Result<(FlatOutput, Body)> {
-    let (output, program) = load_package(folder, true)?;
+    let (output, program) = load_package_with_case(folder, true, None)?;
     Ok((output, program.ok_or("Missing isolated script program")?))
 }
 
@@ -45,7 +95,11 @@ pub fn recover_profiles_on_startup() {
     );
 }
 
-fn load_package(folder: &str, scripted: bool) -> Result<(FlatOutput, Option<Body>)> {
+fn load_package_with_case(
+    folder: &str,
+    scripted: bool,
+    case_override: Option<&str>,
+) -> Result<(FlatOutput, Option<Body>)> {
     let snapshot = wallpaper_platform::package_directory::collect_snapshot(folder)?;
     recover_profiles_on_startup();
     let exe = std::env::current_exe()?.with_file_name("wallpaper-sandbox-probe.exe");
@@ -54,22 +108,16 @@ fn load_package(folder: &str, scripted: bool) -> Result<(FlatOutput, Option<Body
     let base = std::env::current_dir()?.join("target/sandbox-runs");
     fs::create_dir_all(&base)?;
     let root = base.join(format!("intake-{}-{session:016x}", std::process::id()));
+    let case = case_override.unwrap_or(if scripted {
+        "package-script-snapshot"
+    } else {
+        "package-snapshot"
+    });
     let wallpaper_sandbox::Channel {
         mut sandbox,
         mut input,
         mut output,
-    } = wallpaper_sandbox::spawn_probe(
-        &exe,
-        &root,
-        session,
-        if scripted {
-            "package-script-snapshot"
-        } else {
-            "package-snapshot"
-        },
-        0,
-        None,
-    )?;
+    } = wallpaper_sandbox::spawn_probe(&exe, &root, session, case, 0, None)?;
 
     let (sender, receiver) = mpsc::sync_channel(1);
     let channel = thread::Builder::new()
@@ -141,10 +189,11 @@ fn load_package(folder: &str, scripted: bool) -> Result<(FlatOutput, Option<Body
         }
     };
     let reply = receiver.recv_timeout(Duration::from_secs(8));
-    let exit = if matches!(reply, Ok(Ok(_))) {
-        sandbox.wait(1000)
-    } else {
-        Ok(None)
+    let detection = Instant::now();
+    let exit = match &reply {
+        Ok(Ok(_)) => sandbox.wait(1000),
+        Ok(Err(_)) => sandbox.wait(50),
+        Err(_) => Ok(None),
     };
     let stopped = sandbox.stop();
     if let Err(error) = stopped {
@@ -153,10 +202,27 @@ fn load_package(folder: &str, scripted: bool) -> Result<(FlatOutput, Option<Body
         return Err(error.into());
     }
     let joined = channel.join();
+    if reply.is_err() {
+        println!(
+            "Package intake watchdog stopped helper in {:?} after detection.",
+            detection.elapsed()
+        );
+    }
     sandbox.cleanup_profile()?;
     joined.map_err(|_| "Package intake channel panicked")?;
     println!("Package helper profile cleanup verified.");
-    let result = reply??;
+    let result = match reply {
+        Err(_) => return Err("Package helper exchange timed out".into()),
+        Ok(Err(error)) => {
+            if let Ok(Some(code)) = exit
+                && code != 0
+            {
+                return Err(format!("Package helper exited abnormally with status {code}").into());
+            }
+            return Err(error.into());
+        }
+        Ok(Ok(result)) => result,
+    };
     if exit? != Some(0) {
         return Err("Package helper did not exit cleanly".into());
     }
