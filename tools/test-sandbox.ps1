@@ -22,6 +22,9 @@ $plan = [ordered]@{
     'ipc-replay'=1; 'ipc-open'=1; 'js-basic'=1; 'js-interrupt'=1; 'js-memory'=1
     'js-stack'=1; 'js-jobs'=1; 'js-timers'=1; 'restart-recover'=2; 'restart-exhaust'=3
     'restart-timeout'=2; 'restart-handshake'=2; 'restart-stale'=2; 'restart-protocol'=1
+    'lpac-healthy'=1; 'lpac-audit'=1; 'lpac-filesystem'=1; 'lpac-registry'=1; 'lpac-process'=1
+    'lpac-handles'=1; 'lpac-endpoint'=1; 'lpac-ipc-rights'=1; 'lpac-memory'=1
+    'lpac-memory-incremental'=1; 'lpac-cpu-busy'=1
 }
 $fullSuite = -not $Cases -or $Cases.Count -eq 0
 if ($fullSuite) { $Cases = @($plan.Keys) }
@@ -77,7 +80,8 @@ try {
     $report.BinarySha256 = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
     foreach ($case in $Cases) {
         $expected = if ($case -eq 'network') { 1 } else { $plan[$case] }
-        $expectedRegistry = if ($case -eq 'registry') { 1 } else { 0 }
+        $expectedRegistry = if ($case -in @('registry', 'lpac-registry')) { 1 } else { 0 }
+        $expectedLpac = if ($case.StartsWith('lpac-')) { $expected } else { 0 }
         $processResult = Invoke-SahneGuardedProcess -FilePath $binary -ArgumentList @('--case',$case) `
             -WorkingDirectory $repoRoot -OutputDirectory (Join-Path $runRoot $case) `
             -TimeoutSeconds $CaseTimeoutSeconds -OutputLimitBytes $report.OutputLimitBytes
@@ -95,13 +99,14 @@ try {
         }
         $evidence = Test-SahneCaseEvidence -Stdout $stdout -Stderr $stderr `
             -ExitCode $processResult.ExitCode -Completion $processResult.Completion -ExpectedLaunches $expected `
-            -ExpectedRegistryCleanups $expectedRegistry
+            -ExpectedRegistryCleanups $expectedRegistry -ExpectedLpacChecks $expectedLpac
         $rows.Add([pscustomobject]@{
             Case = $case; Passed = $evidence.Passed; Completion = $processResult.Completion
             ExitCode = $processResult.ExitCode; ElapsedMs = $processResult.ElapsedMs
             ExpectedLaunches = $expected; Launches = $evidence.Launches
             ProfileCleanups = $evidence.ProfileCleanups; PassMarkers = $evidence.PassMarkers
             RegistryCleanups = $evidence.RegistryCleanups; ExpectedRegistryCleanups = $expectedRegistry
+            LpacChecks = $evidence.LpacChecks; ExpectedLpacChecks = $expectedLpac
             Stdout = "$case/stdout.log"; Stderr = "$case/stderr.log"
         })
         Write-Host "$case : passed=$($evidence.Passed), exit=$($processResult.ExitCode), cleanup=$($evidence.ProfileCleanups)/$expected"

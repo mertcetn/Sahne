@@ -28,11 +28,13 @@ use windows_sys::Win32::{
         Threading::*,
     },
 };
+mod audit;
 mod cpu;
 #[cfg(feature = "dns-probe")]
 mod dns;
 mod filesystem;
 mod memory;
+pub use audit::probe_lpac_audit;
 pub use cpu::probe_cpu_budget;
 #[cfg(feature = "dns-probe")]
 pub use dns::{dns_fixture_name, probe_dns_record_statuses};
@@ -792,6 +794,7 @@ pub fn spawn_probe(
             if matches!(
                 base,
                 "healthy"
+                    | "audit"
                     | "filesystem"
                     | "registry"
                     | "process"
@@ -810,6 +813,7 @@ pub fn spawn_probe(
     };
     if ![
         "healthy",
+        "audit",
         "package-basic",
         "package-snapshot",
         "package-script-snapshot",

@@ -385,6 +385,7 @@ fn worker(args: &[String]) -> Result<()> {
         | "ipc-write-drain"
         | "filesystem"
         | "registry"
+        | "audit"
         | "ipc-flood"
         | "ipc-open"
         | "js-basic"
@@ -597,6 +598,23 @@ fn worker(args: &[String]) -> Result<()> {
         output.flush()?;
         return Ok(());
     }
+    if case == "audit"
+        && let Err(error) = wallpaper_sandbox::probe_lpac_audit()
+    {
+        write_frame(
+            &mut output,
+            &envelope(
+                session,
+                2,
+                Body::Reject {
+                    code: 7,
+                    message: error.to_string().chars().take(240).collect(),
+                },
+            ),
+        )?;
+        output.flush()?;
+        return Ok(());
+    }
     let package_result = if case.starts_with("package-") {
         package::run(case)?;
         package::RESULT_BIT
@@ -651,7 +669,8 @@ fn worker(args: &[String]) -> Result<()> {
         | (u32::from(case == "ipc-write-drain") << 13)
         | (u32::from(case == "cpu-busy") << 14)
         | (u32::from(case == "registry") << 15)
-        | (u32::from(case == "memory-incremental") << 16);
+        | (u32::from(case == "memory-incremental") << 16)
+        | (u32::from(case == "audit") << 17);
     if case.starts_with("ipc-roundtrip") {
         return roundtrip::worker(&mut input, &mut output, session, nonce, case, denied);
     }
@@ -831,6 +850,7 @@ fn host(args: &[String]) -> Result<()> {
             if matches!(
                 base,
                 "healthy"
+                    | "audit"
                     | "filesystem"
                     | "registry"
                     | "process"
@@ -850,6 +870,7 @@ fn host(args: &[String]) -> Result<()> {
     if local_script.is_none()
         && ![
             "healthy",
+            "audit",
             "package-basic",
             "package-invalid",
             "compiler-basic",
@@ -943,6 +964,7 @@ fn host(args: &[String]) -> Result<()> {
             }
             (
                 "healthy"
+                | "audit"
                 | "package-basic"
                 | "package-invalid"
                 | "compiler-basic"
@@ -1011,6 +1033,7 @@ fn host(args: &[String]) -> Result<()> {
                         "ipc-rights" => 2048,
                         "filesystem" => 4096,
                         "registry" => 32768,
+                        "audit" => 1 << 17,
                         "ipc-write-drain" => 8192,
                         "js-basic" | "js-interrupt" | "js-memory" | "js-stack" | "js-jobs"
                         | "js-timers" => script::RESULT_BIT,
@@ -1113,6 +1136,11 @@ fn host(args: &[String]) -> Result<()> {
                 if case.starts_with("js-") {
                     println!(
                         "Trusted {case} fixture passed: heap=16 MiB, stack=256 KiB, cooperative deadline=100 ms, Promise jobs<=64; host watchdog remains enabled."
+                    );
+                }
+                if base_case == "audit" {
+                    println!(
+                        "LPAC audit verified: token caps=0, only SeChangeNotifyPrivilege (23,0) enabled, il=0x1000; USERPROFILE, host AppData, APPDATA, System32\\config, HKCU\\Environment, HKLM\\SAM/SECURITY, private registry (0x80070005), and InitShutdown/samr/lsarpc pipes denied."
                     );
                 }
                 if sandbox.wait(1000)? != Some(0) {

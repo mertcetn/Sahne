@@ -49,4 +49,10 @@ $registryPass = Test-SahneCaseEvidence -Stdout $registryGood -Stderr '' -ExitCod
 $registryMissing = Test-SahneCaseEvidence -Stdout $good -Stderr '' -ExitCode 0 `
     -Completion Exited -ExpectedLaunches 1 -ExpectedRegistryCleanups 1
 if (-not $registryPass.Passed -or $registryMissing.Passed) { throw 'Registry cleanup evidence check failed' }
-Write-Host "Runner checks passed: four real helper processes, bounded log reading and nine evidence checks. Artifacts: $testRoot"
+$lpacGood = $good + "Package LPAC access verified; restricted-package control allowed, All Application Packages denied.`n"
+$lpacPass = Test-SahneCaseEvidence -Stdout $lpacGood -Stderr '' -ExitCode 0 `
+    -Completion Exited -ExpectedLaunches 1 -ExpectedLpacChecks 1
+$lpacMissing = Test-SahneCaseEvidence -Stdout $good -Stderr '' -ExitCode 0 `
+    -Completion Exited -ExpectedLaunches 1 -ExpectedLpacChecks 1
+if (-not $lpacPass.Passed -or $lpacMissing.Passed) { throw 'LPAC evidence check failed' }
+Write-Host "Runner checks passed: four real helper processes, bounded log reading and eleven evidence checks. Artifacts: $testRoot"
