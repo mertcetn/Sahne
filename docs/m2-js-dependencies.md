@@ -62,6 +62,8 @@ On November 26, 2026, the [OSV batch API](https://google.github.io/osv.dev/post-
 
 The Windows dependency tree still resolves `rquickjs-sys 0.14.0` for the sandbox worker. The upstream APIs exposed the same ten QuickJS-NG advisories and zero rquickjs repository advisories. The previously documented embedded C snapshot and advisory-range uncertainty still apply. The refresh checked public advisory records and the Windows dependency tree. Source re-audit, exploitability assessment for new runtime surfaces and integrated isolation acceptance remain open. [QuickJS-NG advisories](https://api.github.com/repos/quickjs-ng/quickjs/security-advisories), [rquickjs advisories](https://api.github.com/repos/DelSkayn/rquickjs/security-advisories), [QuickJS-NG security policy](https://github.com/quickjs-ng/quickjs/security/policy)
 
+On December 3, 2026, a repeat query against the OSV batch API for all 243 locked crates.io package versions returned only the same two findings (`lru 0.16.4` `RUSTSEC-2026-0253` and `ttf-parser 0.25.1` `RUSTSEC-2026-0192`). The GitHub security advisory APIs on the same date returned the same 10 `quickjs-ng` advisories (latest `GHSA-v647-xff9-jxf7`) and 0 `rquickjs` advisories. No dependency versions changed; the previously documented source/maintenance risks remain active.
+
 ## M4 package execution source review
 
 On November 28, 2026, the reviewed Windows package path still resolved `rquickjs-sys 0.14.0` through `rquickjs 0.14.0` with only `std`. The review followed source preparation, wire decoding, context creation, evaluation and callback completion. It covered the exposed integration and the corresponding pinned Rust wrapper. A comprehensive native engine audit remains open.
