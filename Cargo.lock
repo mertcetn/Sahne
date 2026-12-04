@@ -1829,7 +1829,10 @@ dependencies = [
 name = "wallpaper-platform"
 version = "0.1.0-dev"
 dependencies = [
+ "wallpaper-compiler",
  "wallpaper-format",
+ "wallpaper-media",
+ "wallpaper-scene",
  "windows-sys 0.61.2",
  "winit",
 ]

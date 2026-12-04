@@ -1,5 +1,6 @@
 //! Narrow Windows host FFI boundary; never used by untrusted workers.
 #![deny(unsafe_op_in_unsafe_fn)]
+pub mod archive_limits;
 #[cfg(windows)]
 pub mod display_monitors;
 #[cfg(windows)]
