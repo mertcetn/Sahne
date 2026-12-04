@@ -312,13 +312,9 @@ pub fn run_compiler(case: &str) -> Result<()> {
         "compiler-invalid" => {
             use wallpaper_compiler::ErrorCode as Code;
             for (path, source, expected) in [
-                (
-                    "style.css",
-                    ".panel{display:flex}",
-                    Code::UnsupportedProperty,
-                ),
+                ("style.css", ".panel{display:grid}", Code::UnsupportedValue),
                 ("style.css", ".panel{width:NaNpx}", Code::InvalidNumber),
-                ("style.css", ".panel{width:100%}", Code::InvalidNumber),
+                ("style.css", ".panel{width:2000%}", Code::InvalidNumber),
                 (
                     "style.css",
                     ".panel{opacity:0.5}",
