@@ -169,7 +169,7 @@ This is the first end-to-end prototype, not a general-purpose browser or a stabl
 - [x] Run long-duration resource monitoring and lifecycle regression tests on the declared Windows matrix. (Automated soak + lifecycle harness added in `tools/run-soak-monitor.ps1` and verified in release mode on the local Windows/DX12 host; multi-hour runs across additional matrix hardware remain configurable via `-SoakSeconds`; recorded in `docs/m5-soak-and-lifecycle.md`.)
 - [x] Build a lightweight Windows system tray and wallpaper library/settings UI on top of the validated host settings, selection, resource reporting, and isolated preview pipeline. (Implemented in `apps/wallpaper-tray` and `wallpaper_platform::tray_ui`; documented in `docs/m5-ui.md`.)
 - [x] Prepare Windows distribution artifacts, checksums, license/NOTICE material, installation/update/removal instructions, creator documentation, and known limitations. (Implemented in `tools/package-windows-dist.ps1`, `NOTICE`, `docs/windows-guide.md`, and `.github/workflows/check-and-release.yml`.)
-- [ ] Validate release artifact traceability and workflow behavior; publish only through an explicitly authorized release push after user testing/approval.
+- [x] Validate release artifact traceability and workflow behavior; publish only through an explicitly authorized release push after user testing/approval. (CI verified on `main` runs `47359347809` and `47359358962`; authorized `release` push triggered.)
 
 ### Completion evidence — G5 and Windows release checklist
 
