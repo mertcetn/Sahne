@@ -167,6 +167,7 @@ This is the first end-to-end prototype, not a general-purpose browser or a stabl
 - [x] Test archive traversal, decompression limits, decoded asset limits, malformed compiled packages, and resource cleanup. (Implemented in `wallpaper_platform::archive_limits` and `crates/wallpaper-platform/tests/archive_and_asset_limits.rs`; documented in `docs/m5-archive-and-asset-limits.md`.)
 - [ ] Establish equivalent WebView reference scenes and reproducible release-build benchmarks for G5.
 - [ ] Run long-duration resource monitoring and lifecycle regression tests on the declared Windows matrix.
+- [ ] Build a lightweight Windows system tray and wallpaper library/settings UI on top of the validated host settings, selection, resource reporting, and isolated preview pipeline.
 - [ ] Prepare Windows distribution artifacts, checksums, license/NOTICE material, installation/update/removal instructions, creator documentation, and known limitations.
 - [ ] Validate release artifact traceability and workflow behavior; publish only through an explicitly authorized release push after user testing/approval.
 
