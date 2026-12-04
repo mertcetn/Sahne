@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sahne G5 Reference — Transform &amp; Opacity</title>
+  <style>
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: #0c1116;
+      overflow: hidden;
+    }
+    .panel {
+      position: absolute;
+      top: 120px;
+      width: 360px;
+      height: 240px;
+      background: #161b22;
+      border-radius: 12px;
+    }
+    .shape {
+      width: 80px;
+      height: 80px;
+      background: #58a6ff;
+      transform-origin: 0 0;
+    }
+    #move { animation: moveX 2s ease-in-out infinite alternate; }
+    #scale { animation: scaleXY 2s ease-in-out infinite alternate; }
+    #fade { animation: fadePulse 2s ease-in-out infinite alternate; }
+    @keyframes moveX { from { transform: translate(0px, 0px); } to { transform: translate(280px, 0px); } }
+    @keyframes scaleXY { from { transform: scale(1, 1); } to { transform: scale(2, 2); } }
+    @keyframes fadePulse { from { opacity: 1; } to { opacity: 0.2; } }
+  </style>
+</head>
+<body>
+  <div class="panel" style="left:80px"><div id="move" class="shape"></div></div>
+  <div class="panel" style="left:680px"><div id="scale" class="shape"></div></div>
+  <div class="panel" style="left:1280px"><div id="fade" class="shape"></div></div>
+</body>
+</html>
