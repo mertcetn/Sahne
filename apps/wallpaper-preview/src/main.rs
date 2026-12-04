@@ -181,7 +181,13 @@ fn main() -> Result<()> {
                     "--check-package-intake <absolute-folder> validates and compiles a flat package in AppContainer without rendering or running a script."
                 );
                 println!(
+                    "--check-package-intake-worker-timeout | --check-package-intake-worker-exit | --check-package-intake-worker-failure | --check-package-intake-truncated-response | --check-package-intake-oversized-response <absolute-folder> test Stage-1 LPAC intake failure containment."
+                );
+                println!(
                     "--isolated-script-preview <absolute-folder> displays one script update. --isolated-script-live <absolute-folder> runs a package timer with Windows lifecycle callbacks. Both use separate AppContainer workers for preparation and execution. Add --desktop or --seconds N, or use --check-isolated-script-preview / --check-isolated-script-live for a headless check."
+                );
+                println!(
+                    "--check-isolated-script-startup-timeout | --check-isolated-script-startup-failure | --check-isolated-script-wrong-hello <absolute-folder> test Stage-2 LPAC startup and handshake containment."
                 );
                 println!(
                     "--check-isolated-script-lifecycle <absolute-folder> checks synthetic pause, resume and bounded ticks with separate AppContainer workers."

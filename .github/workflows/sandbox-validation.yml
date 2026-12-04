@@ -23,3 +23,5 @@ jobs:
         run: cargo test --workspace --locked
       - name: Run fixed native sandbox corpus
         run: ./tools/test-sandbox.ps1
+      - name: Run isolated script preview suite
+        run: ./tools/test-script-preview.ps1
