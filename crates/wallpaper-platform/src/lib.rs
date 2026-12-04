@@ -3,6 +3,9 @@
 #[cfg(windows)]
 pub mod display_monitors;
 #[cfg(windows)]
+pub mod hardware_info;
+pub mod on_demand_package;
+#[cfg(windows)]
 pub mod package_directory;
 #[cfg(windows)]
 pub mod package_open;

@@ -3,11 +3,16 @@ use std::{collections::BTreeMap, fmt};
 mod manifest;
 mod path;
 pub mod report;
+pub mod resource_policy;
 pub mod settings;
 mod snapshot;
 pub use manifest::Manifest;
 pub use path::RelativePath;
 pub use report::{ActionableReport, ErrorCategory};
+pub use resource_policy::{
+    BudgetVerdict, HardwareProfile, ResourceEstimate, ResourceUsageReport, evaluate_pre_activation,
+    recommended_budget,
+};
 pub use settings::{
     MAX_SETTINGS_BYTES, MultiMonitorMode, ResourceBudget, SettingsError, SettingsErrorCode,
     UserSettings, WallpaperEntry,

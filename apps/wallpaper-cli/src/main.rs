@@ -16,7 +16,8 @@ const LOCAL_PACKAGE_HELP: &str = "\
 --export-trusted-package <absolute-folder> <flat|groups> also writes its binary version 2 provenance record to stdout.
 --verify-trusted-package <absolute-folder> <flat|groups> checks a binary record from stdin against that folder.
 --check-trusted-script-package <absolute-folder> validates a flat package and checks its script initialization frame without executing JavaScript.
---check-display-session inspects live Windows monitors, Repeat/Span targets, and foreground fullscreen occlusion.
+--check-display-session inspects live Windows monitors, Repeat/Span targets, and foreground fullscreen occlusion.\n\
+--check-resource-policy inspects host hardware defaults, pre-activation budget evaluation, and 15360x1440 tiled asset planning.\n\
 Use local packages you trust. These developer commands run in the CLI process.";
 
 fn main() -> ExitCode {
@@ -95,6 +96,8 @@ fn main() -> ExitCode {
         }
         #[cfg(windows)]
         [arg] if arg == "--check-display-session" => check_display_session(),
+        #[cfg(windows)]
+        [arg] if arg == "--check-resource-policy" => check_resource_policy(),
         #[cfg(windows)]
         [arg, path] if arg == "--check-trusted-script-package" => {
             local_package::run(path, "flat", local_package::Action::CheckScript)
@@ -331,6 +334,49 @@ fn check_display_session() -> ExitCode {
         repeat.targets().len(),
         repeat.active_targets().count(),
         occluded.len()
+    );
+    ExitCode::SUCCESS
+}
+
+#[cfg(windows)]
+fn check_resource_policy() -> ExitCode {
+    use wallpaper_format::{evaluate_pre_activation, recommended_budget};
+    use wallpaper_media::tiling::plan_image_tiles;
+    use wallpaper_platform::hardware_info::query_hardware_profile;
+
+    let hardware = query_hardware_profile(4096);
+    let budget = recommended_budget(&hardware);
+    let tile_plan = match plan_image_tiles(
+        15_360,
+        1440,
+        hardware.max_texture_dimension,
+        budget.max_decoded_image_bytes,
+    ) {
+        Ok(plan) => plan,
+        Err(error) => {
+            eprintln!("Resource policy tile planning failed: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    let estimate = evaluate_pre_activation(
+        2 * 1024 * 1024 * 1024,
+        tile_plan.total_decoded_bytes,
+        tile_plan.tiles.len(),
+        15_360,
+        &budget,
+        hardware.max_texture_dimension,
+    );
+    println!(
+        "Resource policy check passed: ramMib={}, cpus={}, monitors={}, workerMemMib={}, maxDecodedMiB={}, maxFps={}, panoramaTiles={}, requiresTiling={}, verdict={:?}",
+        hardware.total_ram_mib,
+        hardware.logical_cpus,
+        hardware.monitor_count,
+        budget.max_worker_memory_mib,
+        budget.max_decoded_image_bytes / (1024 * 1024),
+        budget.max_fps,
+        tile_plan.tiles.len(),
+        estimate.requires_tiling,
+        estimate.verdict
     );
     ExitCode::SUCCESS
 }
