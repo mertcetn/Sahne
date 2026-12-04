@@ -1013,8 +1013,26 @@ impl ApplicationHandler<AppEvent> for App {
             }
         }
         if self.desktop_mode && now >= self.next_probe {
-            let size = self.desktop.as_ref().map(|d| d.size());
-            match size {
+            let target_size = self.desktop.as_ref().map(|d| {
+                if let Some(idx) = self.monitor_index {
+                    if !d.alive() {
+                        return Err(std::io::Error::other(
+                            "Desktop owner changed or disappeared",
+                        ));
+                    }
+                    let monitors = wallpaper_platform::display_monitors::enumerate_monitors()?;
+                    let monitor = monitors
+                        .get(idx)
+                        .ok_or_else(|| std::io::Error::other("Monitor index out of range"))?;
+                    Ok(winit::dpi::PhysicalSize::new(
+                        monitor.bounds.width,
+                        monitor.bounds.height,
+                    ))
+                } else {
+                    d.size()
+                }
+            });
+            match target_size {
                 Some(Ok(size)) => {
                     if let Some(state) = self.state.as_ref()
                         && state.window.inner_size() != size
