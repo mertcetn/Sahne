@@ -66,16 +66,16 @@ fn css_parses_simple_selectors_colors_and_finite_pixels() {
 fn unsupported_css_and_nonfinite_or_invalid_numbers_fail_closed() {
     let path = path();
     for text in [
-        "div { width:1px }",
-        "#a,.b { width:1px }",
+        "body { width:1px }",
+        "#a, { width:1px }",
         "@import 'x';",
         ".a {width:NaNpx}",
         ".a {width:1e9px}",
         ".a {width:-1px}",
-        ".a {width:20%}",
+        ".a {width:2000%}",
         ".a {color:#ggg}",
         ".a {width:1px !important}",
-        ".a {display:flex}",
+        ".a {display:grid}",
         ".a {width:calc(1px)}",
         ".a {width:1px",
         ".a {width:1px; /*",

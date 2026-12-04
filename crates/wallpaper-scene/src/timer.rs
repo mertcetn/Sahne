@@ -196,3 +196,105 @@ mod tests {
         assert_eq!(timers.next_wake(), Some(now + MIN_DELAY));
     }
 }
+
+/// Restricted host-delivered events exposed to wallpaper scripts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestrictedEvent {
+    ViewportResize { width: u32, height: u32 },
+    VisibilityChange { paused: bool },
+    FrameTick { elapsed_ms: u64, delta_ms: u64 },
+}
+
+/// Host-owned frame callback scheduler bounded to `1..=60` FPS with monotonic time.
+#[derive(Debug)]
+pub struct FrameCallbackScheduler {
+    interval: Duration,
+    last_observed: Instant,
+    next_due: Instant,
+    elapsed_ms: u64,
+    paused: bool,
+}
+
+impl FrameCallbackScheduler {
+    pub fn new(now: Instant, fps: u16) -> Result<Self, Error> {
+        if !(1..=60).contains(&fps) {
+            return Err(Error::Delay);
+        }
+        let interval = Duration::from_millis((1000 / u64::from(fps)).max(16));
+        Ok(Self {
+            interval,
+            last_observed: now,
+            next_due: now + interval,
+            elapsed_ms: 0,
+            paused: false,
+        })
+    }
+
+    pub fn set_paused(
+        &mut self,
+        now: Instant,
+        paused: bool,
+    ) -> Result<Option<RestrictedEvent>, Error> {
+        if now < self.last_observed {
+            return Err(Error::BackwardsTime);
+        }
+        self.last_observed = now;
+        if self.paused == paused {
+            return Ok(None);
+        }
+        self.paused = paused;
+        if !paused {
+            self.next_due = now + self.interval;
+        }
+        Ok(Some(RestrictedEvent::VisibilityChange { paused }))
+    }
+
+    pub fn poll_frame(&mut self, now: Instant) -> Result<Option<RestrictedEvent>, Error> {
+        if now < self.last_observed {
+            return Err(Error::BackwardsTime);
+        }
+        self.last_observed = now;
+        if self.paused || now < self.next_due {
+            return Ok(None);
+        }
+        let delta_ms = u64::try_from(self.interval.as_millis()).unwrap_or(16);
+        self.elapsed_ms = self.elapsed_ms.saturating_add(delta_ms);
+        self.next_due = now + self.interval;
+        Ok(Some(RestrictedEvent::FrameTick {
+            elapsed_ms: self.elapsed_ms,
+            delta_ms,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn frame_callback_scheduler_enforces_fps_cap_pause_and_monotonic_time() {
+        let start = Instant::now();
+        let mut sched = FrameCallbackScheduler::new(start, 60).unwrap();
+        assert_eq!(sched.poll_frame(start).unwrap(), None);
+
+        let t1 = start + Duration::from_millis(16);
+        assert_eq!(
+            sched.poll_frame(t1).unwrap(),
+            Some(RestrictedEvent::FrameTick {
+                elapsed_ms: 16,
+                delta_ms: 16
+            })
+        );
+        assert_eq!(
+            sched
+                .set_paused(t1 + Duration::from_millis(5), true)
+                .unwrap(),
+            Some(RestrictedEvent::VisibilityChange { paused: true })
+        );
+        assert_eq!(
+            sched.poll_frame(t1 + Duration::from_secs(10)).unwrap(),
+            None
+        );
+        assert_eq!(sched.poll_frame(start), Err(Error::BackwardsTime));
+    }
+}

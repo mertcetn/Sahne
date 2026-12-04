@@ -1,5 +1,8 @@
 use super::*;
-use css::{Declaration, Property, Rule, Selector};
+use css::{
+    AlignItems, Declaration, FlexDirection, JustifyContent, Length, LinearGradient, Property, Rule,
+    Selector,
+};
 use std::collections::BTreeMap;
 use wallpaper_format::Package;
 use wallpaper_media::{RgbaImage, decode_png, validate_assets};
@@ -15,6 +18,15 @@ pub struct Viewport {
     pub background: Color,
 }
 
+/// Validated box decoration metadata (rounding, border, linear gradient) per node/group ID.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoxDecoration {
+    pub border_radius: f32,
+    pub border_width: f32,
+    pub border_color: Color,
+    pub gradient: Option<LinearGradient>,
+}
+
 /// Static output plus retained-source references. These IDs are NOT live host authority.
 #[derive(Debug)]
 pub struct Compiled {
@@ -22,6 +34,7 @@ pub struct Compiled {
     symbols: BTreeMap<String, Vec<u32>>,
     script: Option<RelativePath>,
     images: BTreeMap<u32, RgbaImage>,
+    decorations: BTreeMap<u32, BoxDecoration>,
 }
 impl Compiled {
     pub fn scene(&self) -> &ValidatedScene {
@@ -68,6 +81,9 @@ impl Compiled {
     pub fn script(&self) -> Option<&RelativePath> {
         self.script.as_ref()
     }
+    pub fn decorations(&self) -> &BTreeMap<u32, BoxDecoration> {
+        &self.decorations
+    }
 }
 
 /// Explicit opt-in v2 output. Author IDs refer to groups, never generated draw IDs.
@@ -77,6 +93,7 @@ pub struct CompiledGroups {
     symbols: BTreeMap<String, u32>,
     script: Option<RelativePath>,
     images: BTreeMap<u32, RgbaImage>,
+    decorations: BTreeMap<u32, BoxDecoration>,
 }
 impl CompiledGroups {
     pub fn scene(&self) -> &ValidatedHierarchy {
@@ -91,6 +108,9 @@ impl CompiledGroups {
     pub fn images(&self) -> &BTreeMap<u32, RgbaImage> {
         &self.images
     }
+    pub fn decorations(&self) -> &BTreeMap<u32, BoxDecoration> {
+        &self.decorations
+    }
 }
 enum Compilation {
     Flat(Compiled),
@@ -99,34 +119,60 @@ enum Compilation {
 
 #[derive(Clone, Copy)]
 struct Style {
-    x: f32,
-    y: f32,
-    width: Option<f32>,
-    height: Option<f32>,
+    x: Length,
+    y: Length,
+    width: Option<Length>,
+    height: Option<Length>,
+    resolved_x: f32,
+    resolved_y: f32,
+    resolved_width: f32,
+    resolved_height: f32,
     foreground: Color,
     background: Color,
     font_size: f32,
-    rank: [u8; 12],
+    rank: [u8; 21],
     transform: Option<Transform>,
     origin_top_left: bool,
     opacity: f32,
     clip: bool,
+    display_flex: bool,
+    flex_direction: FlexDirection,
+    justify_content: JustifyContent,
+    align_items: AlignItems,
+    gap: f32,
+    border_width: f32,
+    border_color: Color,
+    border_radius: f32,
+    gradient: Option<LinearGradient>,
 }
 impl Style {
     fn new(parent: Option<Self>) -> Self {
         Self {
-            x: 0.0,
-            y: 0.0,
+            x: Length::Px(0.0),
+            y: Length::Px(0.0),
             width: None,
             height: None,
+            resolved_x: 0.0,
+            resolved_y: 0.0,
+            resolved_width: 0.0,
+            resolved_height: 0.0,
             foreground: parent.map_or(Color([255; 4]), |style| style.foreground),
             background: Color([0; 4]),
             font_size: parent.map_or(16.0, |style| style.font_size),
-            rank: [0; 12],
+            rank: [0; 21],
             transform: None,
             origin_top_left: false,
             opacity: 1.0,
             clip: false,
+            display_flex: false,
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::FlexStart,
+            align_items: AlignItems::FlexStart,
+            gap: 0.0,
+            border_width: 0.0,
+            border_color: Color([0; 4]),
+            border_radius: 0.0,
+            gradient: None,
         }
     }
     fn apply(&mut self, declaration: &Declaration, specificity: u8) {
@@ -143,6 +189,15 @@ impl Style {
             Property::Transform(_) => 9,
             Property::TransformOriginTopLeft => 10,
             Property::OverflowClip(_) => 11,
+            Property::DisplayFlex => 12,
+            Property::FlexDirection(_) => 13,
+            Property::JustifyContent(_) => 14,
+            Property::AlignItems(_) => 15,
+            Property::Gap(_) => 16,
+            Property::BorderWidth(_) => 17,
+            Property::BorderColor(_) => 18,
+            Property::BorderRadius(_) => 19,
+            Property::BackgroundGradient(_) => 20,
         };
         if specificity < self.rank[index] {
             return;
@@ -161,6 +216,15 @@ impl Style {
             Property::Transform(value) => self.transform = value,
             Property::TransformOriginTopLeft => self.origin_top_left = true,
             Property::OverflowClip(value) => self.clip = value,
+            Property::DisplayFlex => self.display_flex = true,
+            Property::FlexDirection(value) => self.flex_direction = value,
+            Property::JustifyContent(value) => self.justify_content = value,
+            Property::AlignItems(value) => self.align_items = value,
+            Property::Gap(value) => self.gap = value,
+            Property::BorderWidth(value) => self.border_width = value,
+            Property::BorderColor(value) => self.border_color = value,
+            Property::BorderRadius(value) => self.border_radius = value,
+            Property::BackgroundGradient(value) => self.gradient = Some(value),
         }
     }
 }
@@ -248,21 +312,23 @@ fn compile_internal(package: &Package, viewport: Viewport, groups: bool) -> Resu
         rules.extend(sheet.rules);
     }
     let mut styles: Vec<Style> = Vec::with_capacity(document.elements.len());
-    let mut origins = vec![];
-    let mut symbols = BTreeMap::new();
-    let mut images = BTreeMap::new();
-    let mut image_paths = BTreeMap::new();
-    let mut remaining_image_bytes = wallpaper_scene::MAX_DECODED_IMAGE_BYTES;
-    let mut layers = vec![];
-    let mut group_ids = vec![];
-    let mut group_symbols = BTreeMap::new();
-    for (index, element) in document.elements.iter().enumerate() {
+    for element in &document.elements {
         let parent = element.parent.map(|parent| styles[parent]);
         let mut style = Style::new(parent);
+        let tag = match element.kind {
+            html::Kind::Div => "div",
+            html::Kind::Span => "span",
+            html::Kind::Image => "img",
+        };
         for rule in &rules {
             let matched = match &rule.selector {
                 Selector::Id(id) => element.id.as_ref() == Some(id),
                 Selector::Class(class) => element.classes.contains(class),
+                Selector::Tag(rule_tag) => rule_tag == tag,
+                Selector::TagClass {
+                    tag: rule_tag,
+                    class,
+                } => rule_tag == tag && element.classes.contains(class),
             };
             if matched {
                 for declaration in &rule.declarations {
@@ -281,19 +347,58 @@ fn compile_internal(package: &Package, viewport: Viewport, groups: bool) -> Resu
                 return Err(source.error(ErrorCode::BudgetExceeded, *span));
             }
             for declaration in &inline {
-                style.apply(declaration, 3);
+                style.apply(declaration, 255);
             }
         }
-        if !groups {
-            style.x += parent.map_or(0.0, |style| style.x);
-            style.y += parent.map_or(0.0, |style| style.y);
-        }
-        let (Some(width), Some(height)) = (style.width, style.height) else {
-            return Err(source.error(ErrorCode::MissingDimensions, element.span));
+        let ref_width = parent.map_or(viewport.width as f32, |p| p.resolved_width);
+        let ref_height = parent.map_or(viewport.height as f32, |p| p.resolved_height);
+        let stretch_width = parent.is_some_and(|p| {
+            p.display_flex
+                && p.flex_direction == FlexDirection::Column
+                && p.align_items == AlignItems::Stretch
+        });
+        let stretch_height = parent.is_some_and(|p| {
+            p.display_flex
+                && p.flex_direction == FlexDirection::Row
+                && p.align_items == AlignItems::Stretch
+        });
+        style.resolved_width = match style.width {
+            Some(width) => width.resolve(ref_width),
+            None if stretch_width => ref_width,
+            None => return Err(source.error(ErrorCode::MissingDimensions, element.span)),
         };
+        style.resolved_height = match style.height {
+            Some(height) => height.resolve(ref_height),
+            None if stretch_height => ref_height,
+            None => return Err(source.error(ErrorCode::MissingDimensions, element.span)),
+        };
+        style.resolved_x = style.x.resolve(ref_width);
+        style.resolved_y = style.y.resolve(ref_height);
+        if !groups {
+            style.resolved_x += parent.map_or(0.0, |p| p.resolved_x);
+            style.resolved_y += parent.map_or(0.0, |p| p.resolved_y);
+        }
+        styles.push(style);
+    }
+
+    apply_flex_layout(&document.elements, &mut styles, groups);
+
+    let mut origins = vec![];
+    let mut symbols = BTreeMap::new();
+    let mut images = BTreeMap::new();
+    let mut image_paths = BTreeMap::new();
+    let mut remaining_image_bytes = wallpaper_scene::MAX_DECODED_IMAGE_BYTES;
+    let mut layers = vec![];
+    let mut group_ids = vec![];
+    let mut group_symbols = BTreeMap::new();
+    let mut decorations = BTreeMap::new();
+    for (index, element) in document.elements.iter().enumerate() {
+        let style = styles[index];
+        let width = style.resolved_width;
+        let height = style.resolved_height;
         let bounds = Rect {
-            x: style.x,
-            y: style.y,
+            x: style.resolved_x,
+            y: style.resolved_y,
             width,
             height,
         };
@@ -322,7 +427,7 @@ fn compile_internal(package: &Package, viewport: Viewport, groups: bool) -> Resu
         } else {
             0
         };
-        let mut emit = |content| -> Result<()> {
+        let mut emit_rect = |rect_bounds: Rect, content| -> Result<u32> {
             if (if groups {
                 layers.len()
             } else {
@@ -331,32 +436,94 @@ fn compile_internal(package: &Package, viewport: Viewport, groups: bool) -> Resu
             {
                 return Err(source.error(ErrorCode::BudgetExceeded, element.span));
             }
-            if groups {
+            let emitted_id = if groups {
+                let id = layers.len() as u32 + 1;
                 layers.push(Layer {
-                    id: layers.len() as u32 + 1,
+                    id,
                     parent: group_id,
                     bounds: Rect {
-                        x: 0.0,
-                        y: 0.0,
-                        width,
-                        height,
+                        x: rect_bounds.x - bounds.x,
+                        y: rect_bounds.y - bounds.y,
+                        width: rect_bounds.width,
+                        height: rect_bounds.height,
                     },
                     content: LayerContent::Draw(content),
                 });
+                id
             } else {
+                let id = scene.nodes.len() as u32 + 1;
                 scene.nodes.push(Node {
-                    id: scene.nodes.len() as u32 + 1,
-                    bounds,
+                    id,
+                    bounds: rect_bounds,
                     content,
                 });
-            }
+                id
+            };
             origins.push(index);
+            Ok(emitted_id)
+        };
+        let mut emit = |content| -> Result<()> {
+            emit_rect(bounds, content)?;
             Ok(())
         };
+        let has_border = style.border_width > 0.0 && style.border_color.0[3] != 0;
+        let has_decoration = style.border_radius > 0.0 || has_border || style.gradient.is_some();
         match element.kind {
-            html::Kind::Div => emit(Content::Rectangle {
-                color: style.background,
-            })?,
+            html::Kind::Div => {
+                if has_border {
+                    let border_id = emit_rect(
+                        bounds,
+                        Content::Rectangle {
+                            color: style.border_color,
+                        },
+                    )?;
+                    let inset = style.border_width;
+                    let inner_w = (width - inset * 2.0).max(0.0);
+                    let inner_h = (height - inset * 2.0).max(0.0);
+                    if style.background.0[3] != 0 && inner_w > 0.0 && inner_h > 0.0 {
+                        emit_rect(
+                            Rect {
+                                x: bounds.x + inset,
+                                y: bounds.y + inset,
+                                width: inner_w,
+                                height: inner_h,
+                            },
+                            Content::Rectangle {
+                                color: style.background,
+                            },
+                        )?;
+                    }
+                    if has_decoration {
+                        decorations.insert(
+                            if groups { group_id } else { border_id },
+                            BoxDecoration {
+                                border_radius: style.border_radius,
+                                border_width: style.border_width,
+                                border_color: style.border_color,
+                                gradient: style.gradient,
+                            },
+                        );
+                    }
+                } else {
+                    let node_id = emit_rect(
+                        bounds,
+                        Content::Rectangle {
+                            color: style.background,
+                        },
+                    )?;
+                    if has_decoration {
+                        decorations.insert(
+                            if groups { group_id } else { node_id },
+                            BoxDecoration {
+                                border_radius: style.border_radius,
+                                border_width: style.border_width,
+                                border_color: style.border_color,
+                                gradient: style.gradient,
+                            },
+                        );
+                    }
+                }
+            }
             html::Kind::Span => {
                 if style.background.0[3] != 0 {
                     emit(Content::Rectangle {
@@ -417,7 +584,6 @@ fn compile_internal(package: &Package, viewport: Viewport, groups: bool) -> Resu
                 );
             }
         }
-        styles.push(style);
     }
     let scene_error = |error: wallpaper_scene::SceneError| {
         let span = match error.context {
@@ -447,6 +613,7 @@ fn compile_internal(package: &Package, viewport: Viewport, groups: bool) -> Resu
             images,
             symbols: group_symbols,
             script: package.manifest().script().cloned(),
+            decorations,
         }));
     }
     let scene = scene.validate().map_err(scene_error)?;
@@ -457,5 +624,113 @@ fn compile_internal(package: &Package, viewport: Viewport, groups: bool) -> Resu
         images,
         symbols,
         script: package.manifest().script().cloned(),
+        decorations,
     }))
+}
+
+fn apply_flex_layout(elements: &[html::Element], styles: &mut [Style], groups: bool) {
+    for parent_idx in 0..elements.len() {
+        let parent_style = styles[parent_idx];
+        if !parent_style.display_flex {
+            continue;
+        }
+        let child_indices: Vec<usize> = elements
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, el)| (el.parent == Some(parent_idx)).then_some(idx))
+            .collect();
+        if child_indices.is_empty() {
+            continue;
+        }
+        let is_row = parent_style.flex_direction == FlexDirection::Row;
+        let parent_main = if is_row {
+            parent_style.resolved_width
+        } else {
+            parent_style.resolved_height
+        };
+        let parent_cross = if is_row {
+            parent_style.resolved_height
+        } else {
+            parent_style.resolved_width
+        };
+        let gap = parent_style.gap;
+        let total_gaps = gap * (child_indices.len().saturating_sub(1) as f32);
+        let total_main: f32 = child_indices
+            .iter()
+            .map(|&idx| {
+                if is_row {
+                    styles[idx].resolved_width
+                } else {
+                    styles[idx].resolved_height
+                }
+            })
+            .sum::<f32>()
+            + total_gaps;
+        let free_space = (parent_main - total_main).max(0.0);
+
+        let (mut cursor, extra_gap) = match parent_style.justify_content {
+            JustifyContent::FlexStart => (0.0, gap),
+            JustifyContent::Center => (free_space / 2.0, gap),
+            JustifyContent::FlexEnd => (free_space, gap),
+            JustifyContent::SpaceBetween => {
+                if child_indices.len() > 1 {
+                    (0.0, gap + free_space / ((child_indices.len() - 1) as f32))
+                } else {
+                    (0.0, gap)
+                }
+            }
+        };
+
+        let origin_x = if groups { 0.0 } else { parent_style.resolved_x };
+        let origin_y = if groups { 0.0 } else { parent_style.resolved_y };
+
+        for &child_idx in &child_indices {
+            let child = styles[child_idx];
+            let child_main = if is_row {
+                child.resolved_width
+            } else {
+                child.resolved_height
+            };
+            let child_cross = if is_row {
+                child.resolved_height
+            } else {
+                child.resolved_width
+            };
+            let cross_pos = match parent_style.align_items {
+                AlignItems::FlexStart | AlignItems::Stretch => 0.0,
+                AlignItems::Center => ((parent_cross - child_cross) / 2.0).max(0.0),
+                AlignItems::FlexEnd => (parent_cross - child_cross).max(0.0),
+            };
+            let new_x = origin_x + if is_row { cursor } else { cross_pos };
+            let new_y = origin_y + if is_row { cross_pos } else { cursor };
+            let dx = new_x - styles[child_idx].resolved_x;
+            let dy = new_y - styles[child_idx].resolved_y;
+            styles[child_idx].resolved_x = new_x;
+            styles[child_idx].resolved_y = new_y;
+            if !groups && (dx != 0.0 || dy != 0.0) {
+                shift_descendants(elements, styles, child_idx, dx, dy);
+            }
+            cursor += child_main + extra_gap;
+        }
+    }
+}
+
+fn shift_descendants(
+    elements: &[html::Element],
+    styles: &mut [Style],
+    ancestor: usize,
+    dx: f32,
+    dy: f32,
+) {
+    for (idx, el) in elements.iter().enumerate() {
+        let mut cur = el.parent;
+        while let Some(p) = cur {
+            if p == ancestor {
+                styles[idx].resolved_x += dx;
+                styles[idx].resolved_y += dy;
+                break;
+            }
+            cur = elements[p].parent;
+        }
+    }
 }

@@ -20,6 +20,61 @@ pub struct Spec {
     pub alternate: bool,
     pub tracks: Vec<AuthorTrack>,
 }
+
+impl Spec {
+    /// Converts a validated CSS `@keyframes` rule into an animation `Spec` for `target`.
+    pub fn from_keyframes(
+        target: String,
+        property: Property,
+        rule: &css::KeyframeRule,
+        duration_ms: u32,
+        iterations: Iterations,
+        alternate: bool,
+    ) -> Result<Self> {
+        let missing_value = || {
+            Error::Animation(animation::Error {
+                code: animation::Code::Value,
+                track: Some(0),
+            })
+        };
+        let mut keys = Vec::with_capacity(rule.stops.len());
+        for stop in &rule.stops {
+            let time_ms =
+                ((f64::from(stop.offset_percent) / 100.0) * f64::from(duration_ms)).round() as u32;
+            let value = match property {
+                Property::Opacity => stop.opacity.ok_or_else(missing_value)?,
+                Property::TranslateX => stop
+                    .transform
+                    .map(|t| t.translate[0])
+                    .ok_or_else(missing_value)?,
+                Property::TranslateY => stop
+                    .transform
+                    .map(|t| t.translate[1])
+                    .ok_or_else(missing_value)?,
+                Property::ScaleX => stop
+                    .transform
+                    .map(|t| t.scale[0])
+                    .ok_or_else(missing_value)?,
+                Property::ScaleY => stop
+                    .transform
+                    .map(|t| t.scale[1])
+                    .ok_or_else(missing_value)?,
+            };
+            keys.push(Key { time_ms, value });
+        }
+        Ok(Self {
+            duration_ms,
+            delay_ms: 0,
+            iterations,
+            alternate,
+            tracks: vec![AuthorTrack {
+                target,
+                property,
+                keys,
+            }],
+        })
+    }
+}
 #[derive(Debug)]
 pub enum Error {
     Source(Diagnostic),
