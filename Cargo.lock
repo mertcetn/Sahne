@@ -1886,6 +1886,14 @@ name = "wallpaper-scene"
 version = "0.1.0-dev"
 
 [[package]]
+name = "wallpaper-tray"
+version = "0.1.0-dev"
+dependencies = [
+ "wallpaper-format",
+ "wallpaper-platform",
+]
+
+[[package]]
 name = "wasm-bindgen"
 version = "0.2.130"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,15 @@
+[package]
+name = "wallpaper-tray"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+wallpaper-format = { path = "../../crates/wallpaper-format" }
+
+[target.'cfg(windows)'.dependencies]
+wallpaper-platform = { path = "../../crates/wallpaper-platform" }
+
+[lints]
+workspace = true

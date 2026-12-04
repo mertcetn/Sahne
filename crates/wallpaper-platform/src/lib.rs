@@ -14,6 +14,8 @@ pub mod package_open;
 pub mod session_lifecycle;
 pub mod session_policy;
 #[cfg(windows)]
+pub mod tray_ui;
+#[cfg(windows)]
 mod desktop {
     use std::{io, ptr};
     use windows_sys::Win32::{
