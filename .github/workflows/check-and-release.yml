@@ -26,6 +26,8 @@ jobs:
       - run: ./target/release/wallpaper-cli.exe --compile-image-check
       - run: ./target/release/wallpaper-cli.exe --check-trusted-package (Resolve-Path examples/static-image).Path flat
       - run: ./target/release/wallpaper-cli.exe --check-trusted-package (Resolve-Path examples/static-groups).Path groups
+      - run: ./target/release/wallpaper-cli.exe --check-six-monitor-layout
+      - run: ./target/release/wallpaper-tray.exe --smoke-test --settings target/tray-smoke.json
       - run: ./target/release/wallpaper-preview.exe --help
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/release'
@@ -38,19 +40,14 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo build --workspace --release --locked
-      - name: Package development artifact
+      - name: Package Windows distribution artifact
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory dist | Out-Null
-          $name = "sahne-windows-x64-$env:GITHUB_SHA.zip"
-          Compress-Archive -Path target/release/wallpaper-cli.exe,target/release/wallpaper-preview.exe,docs,examples -DestinationPath "dist/$name"
-          $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $name" | Set-Content dist/SHA256SUMS.txt
+        run: ./tools/package-windows-dist.ps1 -Revision $env:GITHUB_SHA
       - name: Publish development prerelease
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "dev-$env:GITHUB_SHA-run-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          gh release create $tag dist/* --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Sahne development $env:GITHUB_SHA" --prerelease --notes "Windows development prototype with a trusted built-in scene. Untrusted package execution is not implemented. See the bundled documentation."
+          gh release create $tag dist/* --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Sahne Windows $env:GITHUB_SHA" --prerelease --notes "Windows x64 build with wallpaper-tray, wallpaper-cli, wallpaper-preview, LPAC sandbox probe, checksums, NOTICE, and bundled documentation. See docs/windows-guide.md."
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

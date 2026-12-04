@@ -1,0 +1,9 @@
+Sahne Windows Distribution Notices
+
+1. Bundled Font Asset
+   - Noto Sans variable TrueType font (`assets/fonts/NotoSans.ttf`), embedded unmodified in `wallpaper-preview.exe`.
+   - License: SIL Open Font License 1.1 (`docs/licenses/NotoSans-OFL.txt`).
+
+2. Rust Crate Dependencies
+   - Exact pinned crate versions and provenance are recorded in `Cargo.lock` in the source repository.
+   - Notable runtime components include `wgpu` / `winit` / `glyphon` / `cosmic-text` (rendering and text shaping), `rquickjs` / `quickjs-ng` (isolated script execution worker), `serde` / `serde_json` (strict manifest and settings parsing), and `windows-sys` (narrow Windows host FFI).
