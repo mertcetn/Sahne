@@ -31,6 +31,28 @@ pub enum Kind {
     RegularFile,
 }
 
+pub(crate) fn is_safe_host_component(component: &str) -> bool {
+    !component.is_empty()
+        && component != "."
+        && component != ".."
+        && !component.ends_with(['.', ' '])
+        && component.encode_utf16().count() <= 255
+        && !component.chars().any(|ch| {
+            ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+        })
+}
+
+/// Open one host ancestor directory component relative to an existing directory handle.
+pub(crate) fn open_host_directory_component(parent: &File, component: &str) -> io::Result<File> {
+    if !is_safe_host_component(component) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid host directory component",
+        ));
+    }
+    open_relative(parent, component, Kind::Directory)
+}
+
 /// The caller must establish the origin of the initial parent handle. Each call
 /// opens exactly one component, with no absolute path or intermediate lookup.
 pub fn open_child(parent: &File, component: &str, kind: Kind) -> io::Result<File> {
@@ -40,6 +62,10 @@ pub fn open_child(parent: &File, component: &str, kind: Kind) -> io::Result<File
             "Invalid package component",
         ));
     }
+    open_relative(parent, component, kind)
+}
+
+fn open_relative(parent: &File, component: &str, kind: Kind) -> io::Result<File> {
     check_handle(parent, Kind::Directory)?;
     let mut wide: Vec<u16> = component.encode_utf16().collect();
     let length = (wide.len() * size_of::<u16>()) as u16;

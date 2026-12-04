@@ -1,5 +1,5 @@
 //! Host-side Windows directory collection. All descendant opens are handle-relative.
-use crate::package_open::{Kind, open_child};
+use crate::package_open::{Kind, open_child, open_host_directory_component};
 use std::{
     collections::BTreeSet,
     fs::{File, OpenOptions},
@@ -38,6 +38,20 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
+fn validate_root_components(suffix: &str) -> io::Result<()> {
+    if suffix.is_empty() || suffix.contains('/') {
+        return Err(invalid("Invalid package root components"));
+    }
+    let mut count = 0usize;
+    for component in suffix.split('\\') {
+        count += 1;
+        if count > 32 || !crate::package_open::is_safe_host_component(component) {
+            return Err(invalid("Invalid package root components"));
+        }
+    }
+    Ok(())
+}
+
 /// Open a fixed-drive folder after validating each parent component.
 pub fn open_folder(path: &str) -> io::Result<File> {
     let bytes = path.as_bytes();
@@ -50,8 +64,8 @@ pub fn open_folder(path: &str) -> io::Result<File> {
             "Expected an absolute package folder on a fixed drive",
         ));
     }
-    let suffix = path[3..].replace('\\', "/");
-    RelativePath::parse(&suffix).map_err(|_| invalid("Invalid package root components"))?;
+    let suffix = &path[3..];
+    validate_root_components(suffix)?;
     let drive = format!("{}:\\", char::from(bytes[0].to_ascii_uppercase()));
     let wide: Vec<u16> = drive.encode_utf16().chain(Some(0)).collect();
     // SAFETY: The drive name is a live, NUL-terminated UTF-16 string.
@@ -81,8 +95,8 @@ pub fn open_folder(path: &str) -> io::Result<File> {
     {
         return Err(invalid("Drive root identity could not be verified"));
     }
-    for component in suffix.split('/') {
-        directory = open_child(&directory, component, Kind::Directory)?;
+    for component in suffix.split('\\') {
+        directory = open_host_directory_component(&directory, component)?;
     }
     Ok(directory)
 }
@@ -249,6 +263,39 @@ mod tests {
         }
         fs::remove_file(nested.join("index.html"))?;
         fs::remove_dir(nested)?;
+        fs::remove_file(root.join("manifest.json"))?;
+        fs::remove_dir(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn allows_host_short_names_and_spaces_while_rejecting_unsafe_root_components()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!(
+            "RUNNER~1 space-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir(&root)?;
+        fs::write(root.join("manifest.json"), br#"{"formatVersion":1,"apiVersion":1,"id":"short","name":"Short","entry":"index.html","permissions":[],"preferredFps":30}"#)?;
+        fs::write(root.join("index.html"), b"<div></div>")?;
+        let path = root
+            .to_str()
+            .ok_or_else(|| invalid("Non-UTF-8 test path"))?;
+        let package = collect(path)?;
+        assert_eq!(package.files().len(), 2);
+        for bad in [
+            r"C:\a\..\b",
+            r"C:\a\.\b",
+            r"C:\a\\b",
+            r"C:\a/b",
+            r"C:\a\b.",
+            r"C:\a\b ",
+            "C:\\a\\b\0",
+        ] {
+            assert!(open_folder(bad).is_err(), "unexpectedly accepted {bad}");
+        }
+        fs::remove_file(root.join("index.html"))?;
         fs::remove_file(root.join("manifest.json"))?;
         fs::remove_dir(root)?;
         Ok(())
