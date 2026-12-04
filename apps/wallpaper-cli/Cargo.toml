@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 wallpaper-compiler = { path = "../../crates/wallpaper-compiler", features = ["fixtures"] }
+wallpaper-format = { path = "../../crates/wallpaper-format" }
 wallpaper-scene = { path = "../../crates/wallpaper-scene", features = ["fixtures"] }
 wallpaper-media = { path = "../../crates/wallpaper-media" }
 

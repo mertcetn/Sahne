@@ -70,7 +70,11 @@ pub fn run(path: &str, mode: &str, action: Action) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Trusted package failed: {error}");
+            if let Some(diagnostic) = error.downcast_ref::<wallpaper_format::Diagnostic>() {
+                eprintln!("{}", wallpaper_format::ActionableReport::from(diagnostic));
+            } else {
+                eprintln!("Trusted package failed: {error}");
+            }
             ExitCode::from(1)
         }
     }

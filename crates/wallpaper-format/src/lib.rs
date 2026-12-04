@@ -2,9 +2,16 @@
 use std::{collections::BTreeMap, fmt};
 mod manifest;
 mod path;
+pub mod report;
+pub mod settings;
 mod snapshot;
 pub use manifest::Manifest;
 pub use path::RelativePath;
+pub use report::{ActionableReport, ErrorCategory};
+pub use settings::{
+    MAX_SETTINGS_BYTES, MultiMonitorMode, ResourceBudget, SettingsError, SettingsErrorCode,
+    UserSettings, WallpaperEntry,
+};
 pub use snapshot::{PackageSnapshot, SnapshotError};
 
 pub const MAX_MANIFEST_BYTES: usize = 16 * 1024;

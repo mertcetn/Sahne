@@ -1792,6 +1792,7 @@ name = "wallpaper-cli"
 version = "0.1.0-dev"
 dependencies = [
  "wallpaper-compiler",
+ "wallpaper-format",
  "wallpaper-media",
  "wallpaper-platform",
  "wallpaper-protocol",

@@ -2,6 +2,13 @@ use std::{ffi::OsString, process::ExitCode};
 
 #[cfg(windows)]
 mod local_package;
+mod settings_cmd;
+
+const SETTINGS_HELP: &str = "\
+--init-settings <file> writes a default version-1 user settings JSON file.\n\
+--check-settings <file> validates a user settings file and prints an actionable report on error.\n\
+--select-wallpaper <file> <id|--clear> selects an installed wallpaper by id or clears the selection.\n\
+--remove-wallpaper <file> <id> removes an installed wallpaper entry from the library.";
 
 const LOCAL_PACKAGE_HELP: &str = "\
 --check-trusted-package <absolute-folder> <flat|groups> validates and compiles a local native package on Windows.
@@ -29,6 +36,7 @@ fn main() -> ExitCode {
                 "Usage: wallpaper-cli [--help | --version | --scene-check | --hierarchy-check | --compile-check | --compile-image-check | --compile-groups-check | --compiled-provenance-fixture [static|image|groups|animated-shapes]]\n--scene-check validates and roundtrips a fixed built-in flat scene.\n--hierarchy-check validates and roundtrips an original version-2 group fixture; no group rendering.\n--compile-check compiles original built-in HTML/CSS and independently validates the scene.\n--compile-image-check also decodes an original fixed PNG and validates its pixel assets against the scene.\n--compile-groups-check compiles original HTML/CSS/PNG into version-2 groups and independently checks scene/assets.\n--compiled-provenance-fixture writes a binary provenance record to stdout. An omitted name selects the legacy groups record.\n--verify-compiled-provenance-fixture [static|image|groups|animated-shapes] checks binary stdin against the selected embedded fixture.\nThese checks perform no rendering or script execution."
             );
             println!("{LOCAL_PACKAGE_HELP}");
+            println!("{SETTINGS_HELP}");
             ExitCode::SUCCESS
         }
         [arg] if arg == "--version" || arg == "-V" => {
@@ -73,6 +81,10 @@ fn main() -> ExitCode {
         [arg, name] if arg == "--compiled-provenance-fixture" => {
             provenance_fixture(Some(name), false)
         }
+        [arg, path] if arg == "--init-settings" => settings_cmd::init(path),
+        [arg, path] if arg == "--check-settings" => settings_cmd::check(path),
+        [arg, path, target] if arg == "--select-wallpaper" => settings_cmd::select(path, target),
+        [arg, path, id] if arg == "--remove-wallpaper" => settings_cmd::remove(path, id),
         #[cfg(windows)]
         [arg, path] if arg == "--check-trusted-script-package" => {
             local_package::run(path, "flat", local_package::Action::CheckScript)

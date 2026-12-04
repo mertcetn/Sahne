@@ -75,24 +75,13 @@ impl Manifest {
         if raw.api_version != API_VERSION {
             return Err(field_error(UnsupportedVersion, "apiVersion"));
         }
-        if raw.id.is_empty()
-            || raw.id.len() > 128
-            || !raw
-                .id
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(&c))
-            || !raw.id.as_bytes()[0].is_ascii_alphanumeric()
-        {
+        if !is_valid_id(&raw.id) {
             return Err(field_error(InvalidId, "id"));
         }
-        if raw.name.is_empty()
-            || raw.name.len() > 256
-            || raw.name.trim().is_empty()
-            || raw.name.chars().any(char::is_control)
-        {
+        if !is_valid_name(&raw.name) {
             return Err(field_error(InvalidName, "name"));
         }
-        if !(1..=60).contains(&raw.preferred_fps) {
+        if !is_valid_fps(raw.preferred_fps) {
             return Err(field_error(InvalidFps, "preferredFps"));
         }
         let entry =
@@ -133,4 +122,24 @@ impl Manifest {
     pub fn preferred_fps(&self) -> u16 {
         self.preferred_fps
     }
+}
+
+pub(crate) fn is_valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(&c))
+        && id.as_bytes()[0].is_ascii_alphanumeric()
+}
+
+pub(crate) fn is_valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 256
+        && !name.trim().is_empty()
+        && !name.chars().any(char::is_control)
+}
+
+pub(crate) fn is_valid_fps(fps: u16) -> bool {
+    (1..=60).contains(&fps)
 }
