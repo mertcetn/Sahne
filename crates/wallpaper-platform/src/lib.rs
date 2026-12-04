@@ -19,7 +19,8 @@ pub mod tray_ui;
 mod desktop {
     use std::{io, ptr};
     use windows_sys::Win32::{
-        Foundation::{HWND, LPARAM, RECT},
+        Foundation::{HWND, LPARAM, POINT, RECT},
+        Graphics::Gdi::ClientToScreen,
         UI::WindowsAndMessaging::*,
     };
     use winit::{
@@ -134,6 +135,36 @@ mod desktop {
             .with_decorations(false)
             .with_skip_taskbar(true)
             .with_position(PhysicalPosition::new(0, 0))
+            .with_inner_size(size))
+        }
+        pub fn attributes_for_monitor(
+            &self,
+            attrs: WindowAttributes,
+            monitor: &crate::session_policy::MonitorInfo,
+        ) -> io::Result<WindowAttributes> {
+            if !self.alive() {
+                return Err(io::Error::other("Desktop owner changed or disappeared"));
+            }
+            let mut origin = POINT { x: 0, y: 0 };
+            // SAFETY: `origin` is stack-allocated writable storage; `self.parent` is OS-validated.
+            if unsafe { ClientToScreen(self.parent, &mut origin) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let x = monitor.bounds.x - origin.x;
+            let y = monitor.bounds.y - origin.y;
+            let size = PhysicalSize::new(monitor.bounds.width, monitor.bounds.height);
+            // SAFETY: winit receives the live Explorer-owned HWND; App monitors its lifetime.
+            Ok(unsafe {
+                attrs.with_parent_window(Some(winit::raw_window_handle::RawWindowHandle::Win32(
+                    winit::raw_window_handle::Win32WindowHandle::new(
+                        std::num::NonZeroIsize::new(self.parent as isize)
+                            .expect("validated non-null HWND"),
+                    ),
+                )))
+            }
+            .with_decorations(false)
+            .with_skip_taskbar(true)
+            .with_position(PhysicalPosition::new(x, y))
             .with_inner_size(size))
         }
     }

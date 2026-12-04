@@ -19,7 +19,7 @@ struct PlatformTrayBackend(TrayAppState);
 #[cfg(windows)]
 impl wallpaper_platform::tray_ui::TrayBackend for PlatformTrayBackend {
     fn snapshot(&self) -> wallpaper_platform::tray_ui::TraySnapshot {
-        let preview_running = false;
+        let preview_running = self.0.has_preview_children();
         wallpaper_platform::tray_ui::TraySnapshot {
             library_labels: self.0.library_labels(),
             selected_index: self.0.selected_index(),

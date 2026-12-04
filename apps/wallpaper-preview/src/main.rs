@@ -43,6 +43,7 @@ enum AppEvent {
 
 fn main() -> Result<()> {
     let (mut seconds, mut desktop_mode, mut recreate) = (None, false, 0u32);
+    let mut monitor_index: Option<usize> = None;
     let mut test_device_loss = false;
     let mut test_pixels = false;
     let mut reference_pose = false;
@@ -231,6 +232,10 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             "--desktop" => desktop_mode = true,
+            "--monitor-index" => {
+                let raw = args.next().ok_or("Expected a monitor index")?;
+                monitor_index = Some(raw.parse::<usize>()?);
+            }
             "--example" => {
                 compiled_example =
                     Some(match args.next().as_deref() {
@@ -530,6 +535,7 @@ fn main() -> Result<()> {
         state: None,
         desktop: None,
         desktop_mode,
+        monitor_index,
         compiled_example,
         retained_scene,
         sandbox_scene,
@@ -621,6 +627,7 @@ struct App {
     state: Option<State>,
     desktop: Option<wallpaper_platform::Desktop>,
     desktop_mode: bool,
+    monitor_index: Option<usize>,
     compiled_example: Option<compiled::Example>,
     retained_scene: Option<Arc<wallpaper_scene::ValidatedScene>>,
     sandbox_scene: Option<compiled::SandboxedScene>,
@@ -830,7 +837,13 @@ impl App {
                 })
                 .with_inner_size(LogicalSize::new(960.0, 600.0));
             let attrs = if let Some(ref d) = desktop {
-                d.attributes(attrs)?
+                if let Some(idx) = self.monitor_index {
+                    let monitors = wallpaper_platform::display_monitors::enumerate_monitors()?;
+                    let monitor = monitors.get(idx).ok_or("Monitor index out of range")?;
+                    d.attributes_for_monitor(attrs, monitor)?
+                } else {
+                    d.attributes(attrs)?
+                }
             } else {
                 attrs
             };

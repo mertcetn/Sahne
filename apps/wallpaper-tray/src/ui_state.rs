@@ -13,7 +13,7 @@ pub struct TrayAppState {
     settings_path: PathBuf,
     settings: UserSettings,
     status_line: String,
-    preview_child: Option<Child>,
+    preview_children: Vec<Child>,
 }
 
 impl TrayAppState {
@@ -29,7 +29,7 @@ impl TrayAppState {
                     settings_path,
                     settings,
                     status_line,
-                    preview_child: None,
+                    preview_children: Vec::new(),
                 }
             }
             Ok(None) => {
@@ -42,14 +42,14 @@ impl TrayAppState {
                     settings_path,
                     settings,
                     status_line,
-                    preview_child: None,
+                    preview_children: Vec::new(),
                 }
             }
             Err(report) => Self {
                 settings_path,
                 settings: default_settings_for_host(),
                 status_line: report,
-                preview_child: None,
+                preview_children: Vec::new(),
             },
         }
     }
@@ -132,10 +132,14 @@ impl TrayAppState {
         };
         match save_settings_file(&self.settings_path, &self.settings) {
             Ok(()) => {
-                self.status_line = format!(
-                    "Saved multi-monitor mode: {:?}.",
-                    self.settings.multi_monitor_mode
-                );
+                let mode = self.settings.multi_monitor_mode;
+                if self.is_preview_running() {
+                    self.stop_preview();
+                    let restart_msg = self.start_preview();
+                    self.status_line = format!("Switched mode to {mode:?}: {restart_msg}");
+                } else {
+                    self.status_line = format!("Saved multi-monitor mode: {mode:?}.");
+                }
             }
             Err(err) => {
                 self.status_line = format!("Failed to save monitor mode: {err}");
@@ -163,18 +167,14 @@ impl TrayAppState {
         self.status_line.clone()
     }
 
+    pub fn has_preview_children(&self) -> bool {
+        !self.preview_children.is_empty()
+    }
+
     pub fn is_preview_running(&mut self) -> bool {
-        if let Some(child) = &mut self.preview_child {
-            match child.try_wait() {
-                Ok(None) => true,
-                Ok(Some(_)) | Err(_) => {
-                    self.preview_child = None;
-                    false
-                }
-            }
-        } else {
-            false
-        }
+        self.preview_children
+            .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
+        !self.preview_children.is_empty()
     }
 
     pub fn start_preview(&mut self) -> String {
@@ -183,25 +183,64 @@ impl TrayAppState {
             return self.status_line.clone();
         }
         let preview_exe = find_sibling_preview_exe();
-        let mut cmd = Command::new(&preview_exe);
-        cmd.args(["--desktop", "--example", "groups-effects"]);
-        match cmd.spawn() {
-            Ok(child) => {
-                self.preview_child = Some(child);
-                self.status_line = "Started isolated desktop preview.".to_owned();
+        match self.settings.multi_monitor_mode {
+            MultiMonitorMode::Span => {
+                let mut cmd = Command::new(&preview_exe);
+                cmd.args(["--desktop", "--example", "groups-effects"]);
+                match cmd.spawn() {
+                    Ok(child) => {
+                        self.preview_children.push(child);
+                        self.status_line = "Started desktop preview in Span mode.".to_owned();
+                    }
+                    Err(err) => {
+                        self.status_line =
+                            format!("Could not start preview ({}): {err}", preview_exe.display());
+                    }
+                }
             }
-            Err(err) => {
+            MultiMonitorMode::Repeat => {
+                #[cfg(windows)]
+                let monitor_count = wallpaper_platform::display_monitors::enumerate_monitors()
+                    .map(|m| m.len())
+                    .unwrap_or(1)
+                    .max(1);
+                #[cfg(not(windows))]
+                let monitor_count = 1usize;
+
+                for idx in 0..monitor_count {
+                    let mut cmd = Command::new(&preview_exe);
+                    cmd.args([
+                        "--desktop",
+                        "--monitor-index",
+                        &idx.to_string(),
+                        "--example",
+                        "groups-effects",
+                    ]);
+                    match cmd.spawn() {
+                        Ok(child) => self.preview_children.push(child),
+                        Err(err) => {
+                            self.stop_preview();
+                            self.status_line = format!(
+                                "Could not start preview ({}): {err}",
+                                preview_exe.display()
+                            );
+                            return self.status_line.clone();
+                        }
+                    }
+                }
                 self.status_line =
-                    format!("Could not start preview ({}): {err}", preview_exe.display());
+                    format!("Started desktop preview in Repeat mode ({monitor_count} monitor(s)).");
             }
         }
         self.status_line.clone()
     }
 
     pub fn stop_preview(&mut self) -> String {
-        if let Some(mut child) = self.preview_child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        if !self.preview_children.is_empty() {
+            for mut child in self.preview_children.drain(..) {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
             self.status_line = "Stopped desktop preview.".to_owned();
         } else {
             self.status_line = "Desktop preview is not running.".to_owned();
@@ -212,7 +251,7 @@ impl TrayAppState {
 
 impl Drop for TrayAppState {
     fn drop(&mut self) {
-        if let Some(mut child) = self.preview_child.take() {
+        for mut child in self.preview_children.drain(..) {
             let _ = child.kill();
             let _ = child.wait();
         }
