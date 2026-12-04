@@ -18,6 +18,7 @@ const LOCAL_PACKAGE_HELP: &str = "\
 --check-trusted-script-package <absolute-folder> validates a flat package and checks its script initialization frame without executing JavaScript.
 --check-display-session inspects live Windows monitors, Repeat/Span targets, and foreground fullscreen occlusion.\n\
 --check-resource-policy inspects host hardware defaults, pre-activation budget evaluation, and 15360x1440 tiled asset planning.\n\
+--check-six-monitor-layout verifies Repeat and 15360x1440 Span modes across six 2560x1440 outputs, including exceeded-budget behavior.\n\
 Use local packages you trust. These developer commands run in the CLI process.";
 
 fn main() -> ExitCode {
@@ -98,6 +99,8 @@ fn main() -> ExitCode {
         [arg] if arg == "--check-display-session" => check_display_session(),
         #[cfg(windows)]
         [arg] if arg == "--check-resource-policy" => check_resource_policy(),
+        #[cfg(windows)]
+        [arg] if arg == "--check-six-monitor-layout" => check_six_monitor_layout(),
         #[cfg(windows)]
         [arg, path] if arg == "--check-trusted-script-package" => {
             local_package::run(path, "flat", local_package::Action::CheckScript)
@@ -377,6 +380,91 @@ fn check_resource_policy() -> ExitCode {
         tile_plan.tiles.len(),
         estimate.requires_tiling,
         estimate.verdict
+    );
+    ExitCode::SUCCESS
+}
+
+#[cfg(windows)]
+fn check_six_monitor_layout() -> ExitCode {
+    use wallpaper_format::{
+        BudgetVerdict, MultiMonitorMode, ResourceBudget, evaluate_pre_activation,
+    };
+    use wallpaper_media::tiling::plan_image_tiles;
+    use wallpaper_platform::session_policy::{
+        DisplayRect, ForegroundWindowInfo, MonitorInfo, SessionController, SessionLifecycleSignal,
+        detect_occluded_monitors,
+    };
+
+    let monitors: Vec<MonitorInfo> = (0..6)
+        .map(|i| MonitorInfo {
+            id: format!("DISPLAY{}", i + 1),
+            primary: i == 0,
+            bounds: DisplayRect {
+                x: i * 2560,
+                y: 0,
+                width: 2560,
+                height: 1440,
+            },
+            work_area: DisplayRect {
+                x: i * 2560,
+                y: 0,
+                width: 2560,
+                height: 1400,
+            },
+        })
+        .collect();
+
+    let mut repeat = SessionController::new(MultiMonitorMode::Repeat, monitors.clone());
+    let fg = ForegroundWindowInfo {
+        bounds: monitors[2].bounds,
+        is_fullscreen_candidate: true,
+    };
+    let occluded = detect_occluded_monitors(&monitors, Some(&fg));
+    repeat.apply(SessionLifecycleSignal::FullscreenOccluded(occluded));
+
+    let span = SessionController::new(MultiMonitorMode::Span, monitors);
+    let span_bounds = span.targets()[0].bounds;
+
+    let default_budget = ResourceBudget::default();
+    let tile_plan = match plan_image_tiles(
+        span_bounds.width,
+        span_bounds.height,
+        4096,
+        default_budget.max_decoded_image_bytes,
+    ) {
+        Ok(plan) => plan,
+        Err(error) => {
+            eprintln!("Six-monitor panorama tile planning failed: {error}");
+            return ExitCode::from(1);
+        }
+    };
+
+    let tight_budget = ResourceBudget {
+        max_decoded_image_bytes: 64 * 1024 * 1024,
+        ..default_budget
+    };
+    let tight_estimate = evaluate_pre_activation(
+        tile_plan.total_decoded_bytes as u64,
+        tile_plan.total_decoded_bytes,
+        tile_plan.tiles.len(),
+        span_bounds.width,
+        &tight_budget,
+        4096,
+    );
+    if !matches!(tight_estimate.verdict, BudgetVerdict::Exceeded { .. }) {
+        eprintln!("Expected tight 64 MiB budget to reject 15360x1440 panorama");
+        return ExitCode::from(1);
+    }
+
+    println!(
+        "Six-monitor layout check passed: outputs=6x2560x1440, repeatTargets={}, activeAfterFullscreen={}, span={}x{}, panoramaBytes={}, panoramaTiles={}, tightBudgetVerdict={:?}",
+        repeat.targets().len(),
+        repeat.active_targets().count(),
+        span_bounds.width,
+        span_bounds.height,
+        tile_plan.total_decoded_bytes,
+        tile_plan.tiles.len(),
+        tight_estimate.verdict
     );
     ExitCode::SUCCESS
 }

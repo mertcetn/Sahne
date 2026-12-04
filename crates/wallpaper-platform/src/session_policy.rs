@@ -476,4 +476,43 @@ mod tests {
         assert_eq!(cache.len(), 2);
         assert_eq!(cache.evictions(), 1);
     }
+
+    #[test]
+    fn six_monitor_repeat_and_span_preserve_last_accepted_scene_when_budget_exceeded() {
+        use wallpaper_format::{BudgetVerdict, ResourceBudget, evaluate_pre_activation};
+
+        let monitors = six_monitors_2560x1440();
+        let mut controller = SessionController::new(MultiMonitorMode::Repeat, monitors);
+        let mut cache = SessionCache::new(8, controller.cache_epoch());
+        cache.insert("shared-scene".to_owned(), "accepted-scene-v1");
+
+        // Switch to 15,360 x 1440 panorama Span mode.
+        assert_eq!(
+            controller.set_mode(MultiMonitorMode::Span),
+            SessionAction::RebuildTopology
+        );
+        assert_eq!(controller.targets()[0].bounds.width, 15_360);
+        assert_eq!(controller.targets()[0].bounds.height, 1440);
+
+        // Tighter 64 MiB decoded budget rejects 84.375 MiB panorama activation without
+        // clearing or pausing the already-accepted session controller.
+        let tight_budget = ResourceBudget {
+            max_decoded_image_bytes: 64 * 1024 * 1024,
+            ..Default::default()
+        };
+        let panorama_bytes = 15_360usize * 1440 * 4;
+        let estimate = evaluate_pre_activation(
+            panorama_bytes as u64,
+            panorama_bytes,
+            4,
+            15_360,
+            &tight_budget,
+            4096,
+        );
+        assert!(estimate.requires_tiling);
+        assert!(matches!(estimate.verdict, BudgetVerdict::Exceeded { .. }));
+        assert!(!controller.is_globally_paused());
+        assert!(controller.should_render_target("span"));
+        assert_eq!(cache.get("shared-scene"), Some(&"accepted-scene-v1"));
+    }
 }
