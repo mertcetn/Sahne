@@ -20,7 +20,7 @@ Dates and effort estimates will be added after the first technical spikes establ
 | M1 | Windows rendering and desktop attachment spike | M0 foundation | G1 | Implementation and font/device follow-up approved; extended display matrix open |
 | M2 | Windows sandbox and IPC spike | M0 foundation and threat model | Initial G2 evidence | Complete for local fixed trusted fixtures; full integrated G2 remains open |
 | M3 | Restricted content compiler and native animation | M1; M0 content contract | G3 | In progress: bounded static/PNG examples and opt-in v2 source compiler validated locally; GPU group effects, animation and full G3 open |
-| M4 | Sandboxed scripted end-to-end Windows prototype | M1, M2, M3 | Integrated G2 regression and prototype acceptance | Pending |
+| M4 | Sandboxed scripted end-to-end Windows prototype | M1, M2, M3 | Integrated G2 regression and prototype acceptance | In progress: two-stage LPAC intake/execution, local matrices and GitHub Actions `windows-2025` sandbox validation passed; custom font helper, hive-unload audit and final G2 arbitrary-content sign-off open |
 | I2 | Selective web import and compatibility report | M4; I1 contracts | Import-specific acceptance; does not block native M5/M6 by default | Planned |
 | M5 | Windows product foundations and performance report | M4 | G5 and Windows release checklist | Pending |
 | M6 | Stable Linux configurations | M5; early Linux investigation | G6 for each supported configuration | Pending |
@@ -145,8 +145,8 @@ The content contract agrees with accepted/rejected input and visual behavior. Su
 - [x] Validate native manifests and compile flat HTML/CSS and supported PNGs in the [AppContainer intake check](m3-manifest.md#windows-appcontainer-intake-check), with independent host scene and pixel validation.
 - [x] Visually verify the [sandboxed static package window](m3-manifest.md#windows-sandboxed-package-preview) with text and a PNG.
 - [x] Visually verify the [sandboxed static package behind Windows icons](m3-manifest.md#windows-sandboxed-package-preview) and observe one frame in a 15-second idle run.
-- [ ] Integrate package/resource validation and restricted helper processing for untrusted parsing/media/font operations before accepting those inputs.
-- [ ] Re-run the complete sandbox failure suite through the integrated content path.
+- [ ] Integrate package/resource validation and restricted helper processing for untrusted parsing/media/font operations before accepting those inputs. (Flat HTML/CSS/PNG/JS LPAC intake and host validation are complete and verified in [M2 acceptance](m2-acceptance.md#candidate-package-scope-for-integrated-g2); custom package font helper processing, profile hive-unload audit, and final G2 arbitrary-content sign-off remain open.)
+- [x] Re-run the complete sandbox failure suite through the [integrated content path](m2-acceptance.md#m4-integrated-evidence-checkpoint), verified locally and on GitHub Actions `windows-2025` run `47317705445` (both `./tools/test-sandbox.ps1` and `./tools/test-script-preview.ps1` passed; failed package workers intentionally preserve the last accepted snapshot rather than auto-restarting).
 - [x] Verify the controlled IPv4 TCP loopback block using [worker-correlated WFP evidence](m2-loopback.md#acceptance-rule) on the local Windows configuration.
 
 ### Completion evidence
