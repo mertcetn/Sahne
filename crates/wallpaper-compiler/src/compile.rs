@@ -350,6 +350,9 @@ fn compile_internal(package: &Package, viewport: Viewport, groups: bool) -> Resu
                 style.apply(declaration, 255);
             }
         }
+        if groups && style.transform.is_some() && !style.origin_top_left {
+            return Err(source.error(ErrorCode::MissingTransformOrigin, element.span));
+        }
         let ref_width = parent.map_or(viewport.width as f32, |p| p.resolved_width);
         let ref_height = parent.map_or(viewport.height as f32, |p| p.resolved_height);
         let stretch_width = parent.is_some_and(|p| {
