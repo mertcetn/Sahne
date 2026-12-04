@@ -1,11 +1,14 @@
 //! Narrow Windows host FFI boundary; never used by untrusted workers.
 #![deny(unsafe_op_in_unsafe_fn)]
 #[cfg(windows)]
+pub mod display_monitors;
+#[cfg(windows)]
 pub mod package_directory;
 #[cfg(windows)]
 pub mod package_open;
 #[cfg(windows)]
 pub mod session_lifecycle;
+pub mod session_policy;
 #[cfg(windows)]
 mod desktop {
     use std::{io, ptr};
@@ -81,6 +84,9 @@ mod desktop {
                 }
                 Ok(Self { parent, owner_pid })
             }
+        }
+        pub fn owner_pid(&self) -> u32 {
+            self.owner_pid
         }
         pub fn alive(&self) -> bool {
             let mut pid = 0;

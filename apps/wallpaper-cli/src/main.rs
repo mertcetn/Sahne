@@ -16,6 +16,7 @@ const LOCAL_PACKAGE_HELP: &str = "\
 --export-trusted-package <absolute-folder> <flat|groups> also writes its binary version 2 provenance record to stdout.
 --verify-trusted-package <absolute-folder> <flat|groups> checks a binary record from stdin against that folder.
 --check-trusted-script-package <absolute-folder> validates a flat package and checks its script initialization frame without executing JavaScript.
+--check-display-session inspects live Windows monitors, Repeat/Span targets, and foreground fullscreen occlusion.
 Use local packages you trust. These developer commands run in the CLI process.";
 
 fn main() -> ExitCode {
@@ -92,6 +93,8 @@ fn main() -> ExitCode {
         {
             settings_cmd::import_trusted_package(settings_path, package_dir, library_rel_path)
         }
+        #[cfg(windows)]
+        [arg] if arg == "--check-display-session" => check_display_session(),
         #[cfg(windows)]
         [arg, path] if arg == "--check-trusted-script-package" => {
             local_package::run(path, "flat", local_package::Action::CheckScript)
@@ -298,4 +301,36 @@ fn provenance_fixture(name: Option<&str>, verify: bool) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+#[cfg(windows)]
+fn check_display_session() -> ExitCode {
+    use wallpaper_format::MultiMonitorMode;
+    use wallpaper_platform::{
+        display_monitors::{enumerate_monitors, query_foreground_window},
+        session_policy::{SessionController, SessionLifecycleSignal, detect_occluded_monitors},
+    };
+    let monitors = match enumerate_monitors() {
+        Ok(monitors) => monitors,
+        Err(error) => {
+            eprintln!("Display enumeration failed: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    let fg = query_foreground_window(std::process::id(), None);
+    let occluded = detect_occluded_monitors(&monitors, fg.as_ref());
+    let mut repeat = SessionController::new(MultiMonitorMode::Repeat, monitors.clone());
+    repeat.apply(SessionLifecycleSignal::FullscreenOccluded(occluded.clone()));
+    let mut span = SessionController::new(MultiMonitorMode::Span, monitors.clone());
+    span.apply(SessionLifecycleSignal::FullscreenOccluded(occluded.clone()));
+
+    let span_bounds = span.targets().first().map(|target| target.bounds);
+    println!(
+        "Display session check passed: monitors={}, repeatTargets={}, activeRepeatTargets={}, spanBounds={span_bounds:?}, occludedMonitors={}",
+        monitors.len(),
+        repeat.targets().len(),
+        repeat.active_targets().count(),
+        occluded.len()
+    );
+    ExitCode::SUCCESS
 }

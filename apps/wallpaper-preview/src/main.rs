@@ -941,6 +941,19 @@ impl ApplicationHandler<AppEvent> for App {
                 if self.live_package_diagnostics.is_none() {
                     eprintln!("Windows clock lifecycle: {event:?}");
                 }
+                if matches!(
+                    event,
+                    wallpaper_platform::session_lifecycle::Event::SystemSuspended(false)
+                ) && self
+                    .desktop
+                    .as_ref()
+                    .is_some_and(|desktop| !desktop.alive())
+                {
+                    self.recover(
+                        events,
+                        "Explorer desktop owner changed during system suspend",
+                    );
+                }
             }
             AppEvent::DeviceLost(loss)
                 if loss.generation == self.generation && self.state.is_some() =>
