@@ -3,7 +3,10 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-use wallpaper_format::{ActionableReport, MAX_SETTINGS_BYTES, SettingsError, UserSettings};
+use wallpaper_format::{
+    ActionableReport, MAX_SETTINGS_BYTES, Package, SettingsError, SettingsErrorCode, UserSettings,
+    WallpaperEntry,
+};
 
 pub fn init(path: &str) -> ExitCode {
     let settings = UserSettings::default();
@@ -96,6 +99,89 @@ pub fn remove(path: &str, id: &str) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+#[cfg(windows)]
+pub fn import_trusted_package(
+    settings_path: &str,
+    package_dir: &str,
+    library_relative_path: &str,
+) -> ExitCode {
+    let file_path = Path::new(settings_path);
+    let mut settings = match load_settings(file_path) {
+        Ok(settings) => settings,
+        Err(exit) => return exit,
+    };
+    let package = match wallpaper_platform::package_directory::collect(package_dir) {
+        Ok(package) => package,
+        Err(error) => {
+            eprintln!("Trusted package import failed: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    let viewport = wallpaper_compiler::Viewport {
+        width: 1920,
+        height: 1080,
+        background: wallpaper_scene::Color([12, 17, 22, 255]),
+    };
+    let compiled = match wallpaper_compiler::compile(&package, viewport) {
+        Ok(compiled) => compiled,
+        Err(error) => {
+            eprintln!("Trusted package compile failed: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    if let Err(error) = wallpaper_media::validate_assets(compiled.scene(), compiled.images()) {
+        eprintln!("Trusted package media validation failed: {error}");
+        return ExitCode::from(1);
+    }
+    let decoded_image_bytes: usize = compiled
+        .images()
+        .values()
+        .map(|image| image.pixels().len())
+        .sum();
+    if let Err(err) = apply_package_import(
+        &mut settings,
+        &package,
+        library_relative_path,
+        decoded_image_bytes,
+    ) {
+        eprintln!("{}", ActionableReport::from(&err));
+        return ExitCode::from(1);
+    }
+    if let Err(exit) = save_settings(file_path, &settings) {
+        return exit;
+    }
+    println!(
+        "Imported wallpaper '{}' into library at '{}'.",
+        package.manifest().id(),
+        library_relative_path
+    );
+    ExitCode::SUCCESS
+}
+
+fn apply_package_import(
+    settings: &mut UserSettings,
+    package: &Package,
+    library_relative_path: &str,
+    decoded_image_bytes: usize,
+) -> Result<(), SettingsError> {
+    let entry = WallpaperEntry::from_package(package, library_relative_path)?;
+    if entry.content_bytes > settings.resource_budget.max_package_bytes {
+        return Err(SettingsError {
+            code: SettingsErrorCode::InvalidBudget,
+            field: Some("maxPackageBytes"),
+            line_column: None,
+        });
+    }
+    if decoded_image_bytes > settings.resource_budget.max_decoded_image_bytes {
+        return Err(SettingsError {
+            code: SettingsErrorCode::InvalidBudget,
+            field: Some("maxDecodedImageBytes"),
+            line_column: None,
+        });
+    }
+    settings.upsert_wallpaper(entry)
 }
 
 fn read_bounded_bytes(path: &Path) -> io::Result<Vec<u8>> {
@@ -193,5 +279,27 @@ mod tests {
         let err = parse_settings_bytes(&bytes).expect_err("must reject oversized");
         assert_eq!(err.code, SettingsErrorCode::SettingsTooLarge);
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn apply_package_import_enforces_user_budgets_and_upserts() {
+        let manifest = br#"{"formatVersion":1,"apiVersion":1,"id":"aurora","name":"Aurora","entry":"index.html","preferredFps":30,"permissions":[]}"#;
+        let package = Package::from_entries(vec![
+            ("manifest.json".to_owned(), manifest.to_vec()),
+            ("index.html".to_owned(), b"<html></html>".to_vec()),
+        ])
+        .expect("valid package");
+
+        let mut tight_budget = UserSettings::default();
+        tight_budget.resource_budget.max_package_bytes = 10;
+        let err = apply_package_import(&mut tight_budget, &package, "wallpapers/aurora", 0)
+            .expect_err("must reject package exceeding user maxPackageBytes");
+        assert_eq!(err.code, SettingsErrorCode::InvalidBudget);
+
+        let mut settings = UserSettings::default();
+        apply_package_import(&mut settings, &package, "wallpapers/aurora", 1024)
+            .expect("import within budget");
+        assert_eq!(settings.library.len(), 1);
+        assert_eq!(settings.library[0].id, "aurora");
     }
 }

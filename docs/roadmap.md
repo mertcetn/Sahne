@@ -159,7 +159,7 @@ This is the first end-to-end prototype, not a general-purpose browser or a stabl
 
 ### Work
 
-- [ ] Add package import/validation, wallpaper selection, user settings, and actionable error reporting.
+- [x] Add package import/validation, wallpaper selection, user settings, and actionable error reporting. (Implemented in `wallpaper_format::{settings, report}` and `wallpaper-cli` settings/import commands; documented in `docs/m5-settings.md`.)
 - [ ] Implement multiple-monitor session ownership, caches, fullscreen policy, lock/display-off pause, and suspend/resume recovery.
 - [ ] Implement the [wallpaper capacity and resource policy](architecture.md#130-wallpaper-capacity-and-resource-policy). Validate on-demand loading of a gigabyte-scale package, larger image sources, hardware-informed defaults, user-adjustable resource budgets and resource reporting.
 - [ ] Verify repeat and panorama span modes on six 2560 × 1440 outputs, including a horizontal 15,360 × 1440 layout. Record the display setup, resource use and behavior when the selected budget is exceeded.

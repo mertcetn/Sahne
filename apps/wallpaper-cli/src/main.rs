@@ -8,7 +8,8 @@ const SETTINGS_HELP: &str = "\
 --init-settings <file> writes a default version-1 user settings JSON file.\n\
 --check-settings <file> validates a user settings file and prints an actionable report on error.\n\
 --select-wallpaper <file> <id|--clear> selects an installed wallpaper by id or clears the selection.\n\
---remove-wallpaper <file> <id> removes an installed wallpaper entry from the library.";
+--remove-wallpaper <file> <id> removes an installed wallpaper entry from the library.\n\
+--import-trusted-package <settings-file> <absolute-folder> <library-relative-path> validates, compiles, and imports a local package into the settings library on Windows.";
 
 const LOCAL_PACKAGE_HELP: &str = "\
 --check-trusted-package <absolute-folder> <flat|groups> validates and compiles a local native package on Windows.
@@ -85,6 +86,12 @@ fn main() -> ExitCode {
         [arg, path] if arg == "--check-settings" => settings_cmd::check(path),
         [arg, path, target] if arg == "--select-wallpaper" => settings_cmd::select(path, target),
         [arg, path, id] if arg == "--remove-wallpaper" => settings_cmd::remove(path, id),
+        #[cfg(windows)]
+        [arg, settings_path, package_dir, library_rel_path]
+            if arg == "--import-trusted-package" =>
+        {
+            settings_cmd::import_trusted_package(settings_path, package_dir, library_rel_path)
+        }
         #[cfg(windows)]
         [arg, path] if arg == "--check-trusted-script-package" => {
             local_package::run(path, "flat", local_package::Action::CheckScript)

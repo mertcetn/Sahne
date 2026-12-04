@@ -4,7 +4,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::manifest::{is_valid_fps, is_valid_id, is_valid_name};
-use crate::{MAX_ENTRIES, MAX_PACKAGE_BYTES, RelativePath};
+use crate::{MAX_ENTRIES, MAX_PACKAGE_BYTES, Package, RelativePath};
 
 pub const SETTINGS_FORMAT_VERSION: u32 = 1;
 pub const MAX_SETTINGS_BYTES: usize = 256 * 1024;
@@ -159,6 +159,21 @@ pub struct WallpaperEntry {
 }
 
 impl WallpaperEntry {
+    /// Builds and validates a library entry from a validated in-memory `Package`.
+    pub fn from_package(package: &Package, package_path: &str) -> Result<Self, SettingsError> {
+        let entry = Self {
+            id: package.manifest().id().to_owned(),
+            name: package.manifest().name().to_owned(),
+            package_path: package_path.to_owned(),
+            has_script: package.manifest().script().is_some(),
+            preferred_fps: package.manifest().preferred_fps(),
+            content_bytes: package.files().map(|file| file.bytes().len()).sum(),
+            entry_count: package.files().len(),
+        };
+        entry.validate()?;
+        Ok(entry)
+    }
+
     pub fn validate(&self) -> Result<(), SettingsError> {
         if !is_valid_id(&self.id) {
             return Err(SettingsError::new(SettingsErrorCode::InvalidId, Some("id")));
@@ -440,5 +455,21 @@ mod tests {
         let oversized = vec![b' '; MAX_SETTINGS_BYTES + 1];
         let err = UserSettings::parse(&oversized).expect_err("oversized document");
         assert_eq!(err.code, SettingsErrorCode::SettingsTooLarge);
+    }
+
+    #[test]
+    fn builds_library_entry_from_validated_package() {
+        let manifest = br#"{"formatVersion":1,"apiVersion":1,"id":"aurora","name":"Aurora","entry":"index.html","preferredFps":30,"permissions":[]}"#;
+        let package = Package::from_entries(vec![
+            ("manifest.json".to_owned(), manifest.to_vec()),
+            ("index.html".to_owned(), b"<html></html>".to_vec()),
+        ])
+        .expect("valid package");
+        let entry = WallpaperEntry::from_package(&package, "wallpapers/aurora")
+            .expect("entry from package");
+        assert_eq!(entry.id, "aurora");
+        assert_eq!(entry.entry_count, 2);
+        assert_eq!(entry.content_bytes, manifest.len() + b"<html></html>".len());
+        assert!(!entry.has_script);
     }
 }

@@ -52,4 +52,5 @@ Invalid or out-of-range budgets are rejected with structured errors rather than 
 - `wallpaper-cli --check-settings <file>`: Performs a bounded read (`256 KiB` cap) and validates settings, budgets, and library entries.
 - `wallpaper-cli --select-wallpaper <file> <id|--clear>`: Selects an installed wallpaper by `id` or clears `selectedWallpaperId`.
 - `wallpaper-cli --remove-wallpaper <file> <id>`: Removes a wallpaper entry from `library` and clears `selectedWallpaperId` if it was active.
+- `wallpaper-cli --import-trusted-package <settings-file> <absolute-folder> <library-relative-path>`: Validates, compiles, checks media assets and `resourceBudget` limits against a trusted local package folder on Windows, and upserts the entry into `library`.
 - `wallpaper-cli --check-trusted-package` / `--export-trusted-package` / `--verify-trusted-package` / `--check-trusted-script-package`: Emit `ActionableReport` output when package or manifest validation fails with a `wallpaper_format::Diagnostic`.
